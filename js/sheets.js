@@ -35,7 +35,7 @@ function pickDate(initial) {
 // ---------- 確認卡 ----------
 // item: { image (dataURL|null), result (fields|null), pending (Promise|null) }
 // onBackPhoto(): Promise<{expiry, paoMonths}|null>  (opens the camera on the back side)
-export function openConfirm(item, { onBackPhoto } = {}) {
+export function openConfirm(item, { onBackPhoto, aiError } = {}) {
   return new Promise((resolve) => {
     const f = { brand: null, name: null, shade: null, type: 'other', qty: 1, exp: null };
     const touched = new Set();
@@ -68,7 +68,8 @@ export function openConfirm(item, { onBackPhoto } = {}) {
           <button type="button" class="opt" data-pick>揀日期</button>
         </div>
       </div>
-      <button type="button" class="primary" id="c-save">${CHECK}入倉庫</button>`;
+      <button type="button" class="primary" id="c-save">${CHECK}入倉庫</button>
+      <div style="text-align:center;margin-top:6px"><button type="button" class="linkbtn" id="c-skip" style="color:var(--muted)">唔要呢件</button></div>`;
 
     let saved = false;
     const sheet = openSheet(html, { label: '確認入倉庫', onClose: () => resolve(saved) });
@@ -112,6 +113,7 @@ export function openConfirm(item, { onBackPhoto } = {}) {
         else if (r?.paoMonths) { f.exp = addMonths(todayISO(), r.paoMonths); fill(); toast(`開封後 ${r.paoMonths} 個月`); }
         else if (r) toast('背面認唔到日期，可以自己揀');
       }
+      if (b.id === 'c-skip') { sheet.close(); return; }
       if (b.id === 'c-save') {
         const res = addToDoc(getDoc(), { ...f, name: f.name || typeOf(f.type).label }, f.qty, f.exp);
         commit(res.doc);
@@ -124,7 +126,7 @@ export function openConfirm(item, { onBackPhoto } = {}) {
     fill();
     if (waiting) {
       item.pending.then((r) => {
-        $('#c-wait', el).textContent = r ? '' : '認唔到，自己填住先';
+        $('#c-wait', el).textContent = r ? '' : `認唔到（${aiError?.() || '暫時用唔到'}），自己填住先`;
         if (r) { Object.assign(f, Object.fromEntries(Object.entries(pick(r)).filter(([k]) => !touched.has(k)))); fill(); }
       });
     }

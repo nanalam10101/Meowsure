@@ -107,8 +107,15 @@ function pinScreen(kind, userId) {
 }
 
 // ---------- 入倉庫 ----------
+let lastAiError = '';
 function identify(payload) {
-  return api.identify(payload).then((r) => (r.ok ? r.data : null)).catch(() => null);
+  return api.identify(payload)
+    .then((r) => {
+      if (r.ok && !r.data.error) return r.data;
+      lastAiError = r.data.error || '暫時認唔到';
+      return null;
+    })
+    .catch(() => { lastAiError = '冇網絡'; return null; });
 }
 
 function settleWithin(promise, ms) {
@@ -146,6 +153,7 @@ async function startAdd() {
     const close = showLoading(null);
     const quick = await settleWithin(pending, FAST_MS);
     close();
+    if (quick && !quick.v) toast(`呀妹認唔到：${lastAiError}`);
     await openConfirm({ image: null, result: quick?.v || { name: r.text, type: 'other' } }, { onBackPhoto: backPhoto });
     return;
   }
@@ -156,7 +164,7 @@ async function startAdd() {
     const close = showLoading(it.image, items.length > 1 ? `${i + 1} / ${items.length}` : '');
     const quick = await settleWithin(it.pending, FAST_MS);
     close();
-    if (quick && !quick.v) toast('呀妹認唔到，自己填住先');
-    await openConfirm({ image: it.image, result: quick?.v || null, pending: quick ? null : it.pending }, { onBackPhoto: backPhoto });
+    if (quick && !quick.v) toast(`呀妹認唔到：${lastAiError}`);
+    await openConfirm({ image: it.image, result: quick?.v || null, pending: quick ? null : it.pending }, { onBackPhoto: backPhoto, aiError: () => lastAiError });
   }
 }

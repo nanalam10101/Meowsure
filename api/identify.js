@@ -15,7 +15,14 @@ export default async function handler(req, res) {
     const result = await identify({ imageBase64, side: body.side === 'back' ? 'back' : 'front', text: imageBase64 ? undefined : text });
     return send(res, 200, result);
   } catch (e) {
-    const msg = e.status === 429 ? '今日用咗好多次，等陣再試' : e.status === 504 ? '鑒定太耐，自己填住先' : '認唔到，自己填住先';
-    return send(res, e.status && e.status < 600 ? e.status : 502, { error: msg });
+    const MSG = {
+      nokey: 'Vercel 未設定 GEMINI_API_KEY',
+      key: 'Gemini API key 唔啱，請喺 Vercel 再貼一次',
+      region: 'Gemini 喺你嘅地區用唔到',
+      quota: '今日 AI 用量滿咗，等陣再試',
+      timeout: '鑒定太耐',
+      model: 'AI model 用唔到',
+    };
+    return send(res, 200, { error: MSG[e.code] || '暫時認唔到', code: e.code || 'ai' });
   }
 }

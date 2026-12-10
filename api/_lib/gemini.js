@@ -1,7 +1,6 @@
 // Product recognition with the Gemini API. One fast request, short JSON answer.
 import { TYPES, TYPE_KEYS } from '../../js/taxonomy.js';
 
-const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 const TIMEOUT_MS = 9000;
 
 const typeList = TYPES.map((t) => `${t.key}=${t.label}`).join(', ');
@@ -52,13 +51,13 @@ function mockResult({ side, text }) {
   return { brand: 'Dior', name: '唇膏', shade: '999', type: 'lipstick', expiry: null, paoMonths: null };
 }
 
-export async function identify({ imageBase64, side = 'front', text }, fetchImpl = fetch) {
-  if (process.env.MOCK_AI === '1') return cleanResult(mockResult({ side, text }));
-  const key = process.env.GEMINI_API_KEY;
-  if (!key) throw Object.assign(new Error('GEMINI_API_KEY missing'), { status: 500 });
-  const model = process.env.GEMINI_MODEL || DEFAULT_MODEL;
-  const parts = [{ text: buildPrompt({ side, text }) }];
-  if (imageBase64) parts.push({ inline_data: { mime_type: 'image/jpeg', data: imageBase64 } });
+const FALLBACK_MODELS = ['gemini-3.5-flash-lite', 'gemini-2.5-flash-lite', 'gemini-2.5-flash'];
+
+function fail(code, message, status = 502) {
+  return Object.assign(new Error(message), { code, status });
+}
+
+async function callModel(model, key, parts, fetchImpl) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
   try {
@@ -71,17 +70,46 @@ export async function identify({ imageBase64, side = 'front', text }, fetchImpl 
         generationConfig: { responseMimeType: 'application/json', responseSchema: SCHEMA, temperature: 0, maxOutputTokens: 200 },
       }),
     });
-    if (res.status === 429) throw Object.assign(new Error('rate limited'), { status: 429 });
-    if (!res.ok) throw Object.assign(new Error(`gemini ${res.status}`), { status: 502 });
-    const data = await res.json();
-    const txt = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '{}';
-    let parsed = {};
-    try { parsed = JSON.parse(txt); } catch { parsed = {}; }
-    return cleanResult(parsed);
+    if (res.ok) {
+      const data = await res.json();
+      const txt = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '{}';
+      let parsed = {};
+      try { parsed = JSON.parse(txt); } catch { parsed = {}; }
+      return cleanResult(parsed);
+    }
+    let detail = '';
+    try { detail = JSON.stringify(await res.json()).slice(0, 300); } catch { /* no body */ }
+    console.error(`[identify] ${model} -> ${res.status} ${detail}`);
+    if (res.status === 404) throw fail('model', `model ${model} not found`, 404);
+    if (res.status === 429) throw fail('quota', 'rate limited', 429);
+    if (res.status === 400 && /API key/i.test(detail)) throw fail('key', 'bad key', 401);
+    if (res.status === 400 && /location|region|country/i.test(detail)) throw fail('region', 'region', 403);
+    if (res.status === 403) throw fail(/location|region|country/i.test(detail) ? 'region' : 'key', 'forbidden', 403);
+    if (res.status === 400 && /model/i.test(detail)) throw fail('model', 'model unsupported', 404);
+    throw fail('ai', `gemini ${res.status}`, 502);
   } catch (e) {
-    if (e.name === 'AbortError') throw Object.assign(new Error('timeout'), { status: 504 });
+    if (e.name === 'AbortError') throw fail('timeout', 'timeout', 504);
     throw e;
   } finally {
     clearTimeout(timer);
   }
+}
+
+export async function identify({ imageBase64, side = 'front', text }, fetchImpl = fetch) {
+  if (process.env.MOCK_AI === '1') return cleanResult(mockResult({ side, text }));
+  const key = (process.env.GEMINI_API_KEY || '').trim();
+  if (!key) throw fail('nokey', 'GEMINI_API_KEY missing', 500);
+  const parts = [{ text: buildPrompt({ side, text }) }];
+  if (imageBase64) parts.push({ inline_data: { mime_type: 'image/jpeg', data: imageBase64 } });
+  const models = [...new Set([(process.env.GEMINI_MODEL || '').trim(), ...FALLBACK_MODELS].filter(Boolean))];
+  let last;
+  for (const model of models) {
+    try {
+      return await callModel(model, key, parts, fetchImpl);
+    } catch (e) {
+      last = e;
+      if (e.code !== 'model') throw e; // only try the next model when this one doesn't exist
+    }
+  }
+  throw last;
 }

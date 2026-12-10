@@ -46,6 +46,7 @@ export const TYPES = [
   ['moisturizer', '面霜', 'skincare', 'jar', '面霜 cream moisturizer'],
   ['sunscreen', '防曬', 'skincare', 'tube', '防曬 sunscreen spf'],
   ['mask', '面膜', 'skincare', 'mask', '面膜 mask'],
+  ['lipbalm', '潤唇膏', 'skincare', 'lip', '潤唇 潤唇膏 護唇 lip balm 唇'],
   ['bodylotion', '身體乳', 'body', 'bottle', '身體乳 body lotion'],
   ['bodywash', '沐浴露', 'body', 'bottle', '沐浴 body wash'],
   ['handcream', '護手霜', 'body', 'tube', '護手 hand cream'],
