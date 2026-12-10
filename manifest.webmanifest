@@ -1,0 +1,16 @@
+{
+  "name": "喵之魔法盒 Meowsure",
+  "short_name": "Meowsure",
+  "description": "影相記低屋企嘅化妝品同護膚品，一眼睇晒仲有幾多。",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#FCE4EC",
+  "theme_color": "#FCE4EC",
+  "lang": "zh-Hant-HK",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
