@@ -50,7 +50,7 @@ export function openConfirm(item, { onBackPhoto, aiError } = {}) {
             <input id="c-name" aria-label="產品名" placeholder="產品名" style="border:0;outline:0;background:transparent;font-family:var(--serif);font-size:24px;font-weight:700;min-width:0;flex:1;padding:0">
             <button class="pen" type="button" data-focus="c-name" aria-label="改名">${PEN}</button>
           </div>
-          <input id="c-brand" aria-label="品牌" placeholder="品牌（可以留空）" style="border:0;outline:0;background:transparent;font-family:var(--script);font-size:22px;color:#B88A3E;width:100%;padding:0">
+          <input id="c-brand" aria-label="品牌" placeholder="品牌（可以留空）" style="border:0;outline:0;background:transparent;font-family:var(--brandfont);font-weight:600;font-size:15px;letter-spacing:1.2px;text-transform:uppercase;color:#B88A3E;width:100%;padding:4px 0 0">
           <span id="c-wait" class="sub">${waiting ? '<span class="shimmer" style="width:90px;height:14px"></span> 呀妹鑒定緊…' : ''}</span>
         </div>
       </div>

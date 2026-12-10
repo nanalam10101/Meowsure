@@ -25,6 +25,13 @@ export function usingRedis() {
   return Boolean(redisConfig());
 }
 
+// On Vercel the in-memory fallback would lose data on every redeploy, so refuse instead.
+export function assertDatabase() {
+  if (process.env.VERCEL && !redisConfig()) {
+    throw Object.assign(new Error('no database'), { status: 503, code: 'nodb' });
+  }
+}
+
 export async function getJSON(key) {
   if (!redisConfig()) {
     const hit = memory.get(key);
