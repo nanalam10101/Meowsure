@@ -197,6 +197,37 @@ await step('伺服器資料庫被清空：手機資料唔會冇，仲會自動�
   if (await page.locator('.chip').count() !== before) throw new Error('data was not re-uploaded to server');
 });
 
+await step('App 更新（新版本＋登入失效／新訪客帳戶）：倉庫嘢一件都唔少', async () => {
+  const before = await page.locator('.chip').allInnerTexts();
+  await page.evaluate(() => { localStorage.removeItem('ms_token'); localStorage.removeItem('ms_user'); });
+  await page.reload();
+  await page.waitForTimeout(1500);
+  const after = await page.locator('.chip').allInnerTexts();
+  if (after.join() !== before.join()) throw new Error(`lost items: ${before} -> ${after}`);
+});
+
+await step('iPhone 揀日期：轉緊轆唔會自動確認，撳 ✓ 先用', async () => {
+  await page.click('#add');
+  await page.waitForFunction(() => document.querySelector('#k-video')?.videoWidth > 0);
+  await page.click('#k-shoot');
+  await page.waitForSelector('#c-name');
+  await page.click('[data-pick]');
+  const stillOpen = await page.evaluate(async () => {
+    const i = document.querySelector('body > input[type=date]');
+    i.value = '2028-09-11'; i.dispatchEvent(new Event('change'));  // turn year wheel
+    await new Promise((r) => setTimeout(r, 400));
+    const open = document.contains(i);
+    i.value = '2028-03-20'; i.dispatchEvent(new Event('change'));  // then month/day
+    i.blur(); i.dispatchEvent(new Event('blur'));                  // ✓
+    return open;
+  });
+  if (!stillOpen) throw new Error('picker closed after first wheel turn');
+  await page.waitForTimeout(500);
+  await expectText('#c-exp', '20 Mar 2028');
+  await page.click('#c-skip');
+  await page.waitForFunction(() => !document.querySelector('.sheet'));
+});
+
 await step('有幾件寶物之後：「帳戶」有粉紅點 → 開帳戶（可選）→ 資料保留', async () => {
   await page.click('#q-clear').catch(() => {});
   if (await page.locator('#acct-dot').isHidden()) throw new Error('no pink dot on 帳戶 for guest with items');

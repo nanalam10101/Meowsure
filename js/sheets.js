@@ -16,17 +16,23 @@ function expiryText(exp) {
   return st === 'expired' ? `已過期 ${formatDate(exp)}` : `到期 ${formatDate(exp)}`;
 }
 
-function pickDate(initial) {
+// iPhone fires "change" on every wheel turn, so on touch screens we only take the date
+// once the picker closes (✓ / tap outside). onLive lets the sheet preview the date meanwhile.
+function pickDate(initial, onLive) {
   return new Promise((resolve) => {
     const input = document.createElement('input');
     input.type = 'date';
     input.value = initial || todayISO();
     input.style.cssText = 'position:fixed;left:50%;bottom:40%;opacity:0;pointer-events:none';
     document.body.append(input);
-    let done = false;
+    const touch = matchMedia('(pointer: coarse)').matches;
+    let done = false, last = null;
     const finish = (v) => { if (done) return; done = true; input.remove(); resolve(v); };
-    input.addEventListener('change', () => finish(input.value || null));
-    input.addEventListener('blur', () => setTimeout(() => finish(null), 300));
+    input.addEventListener('change', () => {
+      if (input.value) { last = input.value; onLive?.(last); }
+      if (!touch) finish(last);
+    });
+    input.addEventListener('blur', () => setTimeout(() => finish(last), 300));
     input.focus();
     try { input.showPicker(); } catch { input.click(); }
   });
@@ -106,7 +112,7 @@ export function openConfirm(item, { onBackPhoto, aiError } = {}) {
       if (b.dataset.q) { f.qty = Math.max(1, Math.min(50, f.qty + Number(b.dataset.q))); fill(); }
       if (b.dataset.m) { f.exp = addMonths(todayISO(), Number(b.dataset.m)); fill(); }
       if ('clear' in b.dataset) { f.exp = null; fill(); }
-      if ('pick' in b.dataset) { const v = await pickDate(f.exp); if (v) { f.exp = v; fill(); } }
+      if ('pick' in b.dataset) { const before = f.exp; const v = await pickDate(f.exp, (d) => { f.exp = d; fill(); }); f.exp = v || before; fill(); }
       if ('back' in b.dataset && onBackPhoto) {
         const r = await onBackPhoto();
         if (r?.expiry) { f.exp = r.expiry; fill(); toast('認到到期日'); }
