@@ -33,19 +33,15 @@ const expectText = async (sel, text) => {
 };
 const sheetClosed = () => page.waitForFunction(() => !document.querySelector('.sheet'), null, { timeout: 5000 });
 async function typePin(pin) {
-  for (let i = 0; i < 4; i++) await page.locator(`.pin input[data-i="${i}"]`).fill(pin[i]);
+  for (let i = 0; i < 6; i++) await page.locator(`.pin input[data-i="${i}"]`).fill(pin[i]);
 }
 
-await step('首次開啟：歡迎頁 + 設定 PIN', async () => {
+await step('首次開啟：唔使開帳戶，直接見到魔法寶庫', async () => {
   await page.goto(BASE);
-  await expectText('h1', '喵之魔法盒');
-  await shot('01-welcome');
-  await page.click('#w-new');
-  await typePin('1234');
-  await expectText('#p-title', '再輸入一次');
-  await typePin('1234');
   await expectText('h1', '魔法寶庫');
   await expectText('.empty', '魔法寶庫仲係空嘅');
+  await page.waitForFunction(() => localStorage.getItem('ms_token'));
+  await shot('01-first-open');
 });
 
 await step('入倉庫：影相 → 魔法鑒定 → 確認卡自動填好 → 揀 12 個月 → 入倉', async () => {
@@ -128,6 +124,17 @@ await step('確認卡：影背面認到期日', async () => {
   await expectText('.chip', '防曬');
 });
 
+await step('確認卡：「唔要呢件」唔會入倉；可以揀潤唇膏', async () => {
+  await page.click('#add');
+  await page.waitForFunction(() => document.querySelector('#k-video')?.videoWidth > 0, null, { timeout: 8000 });
+  await page.click('#k-shoot');
+  await page.waitForSelector('.sheet.on');
+  await page.selectOption('#c-type', 'lipbalm');
+  await page.click('#c-skip');
+  await sheetClosed();
+  if (await page.locator('.chip', { hasText: '潤唇膏' }).count()) throw new Error('skipped item was saved');
+});
+
 await step('類別詳情：按品牌分組、改名、用完、加多一件', async () => {
   await page.click('[data-type="lipstick"]');
   await page.waitForSelector('.sheet.on .prod');
@@ -176,19 +183,53 @@ await step('資料已同步到伺服器（重新整理後仲喺度）', async ()
   await expectText('.chip', '防曬');
 });
 
-await step('還原連結：登出 → 用連結 + PIN 搵返資料；錯 PIN 有提示', async () => {
-  await page.click('#go-set');
-  const link = await page.inputValue('#s-link');
-  await shot('08-settings');
-  await page.click('#s-out');
-  await page.waitForURL(`${BASE}/`);
-  await expectText('h1', '喵之魔法盒');
-  await page.goto(link);
-  await expectText('#p-title', '輸入 PIN');
-  await typePin('9999');
-  await expectText('#p-err', 'PIN 唔啱');
-  await typePin('1234');
+await step('伺服器資料庫被清空：手機資料唔會冇，仲會自動補返上去', async () => {
+  const { del } = await import('../api/_lib/store.js');
+  const before = await page.locator('.chip').count();
+  const uid = await page.evaluate(() => localStorage.getItem('ms_user'));
+  await del(`inv:${uid}`);
+  await page.reload();
+  await page.waitForTimeout(1200);
+  if (await page.locator('.chip').count() !== before) throw new Error('local data lost after server reset');
+  await page.evaluate(() => localStorage.removeItem('ms_doc'));
+  await page.reload();
+  await page.waitForTimeout(1200);
+  if (await page.locator('.chip').count() !== before) throw new Error('data was not re-uploaded to server');
+});
+
+await step('有幾件寶物之後：「帳戶」有粉紅點 → 開帳戶（可選）→ 資料保留', async () => {
+  await page.click('#q-clear').catch(() => {});
+  if (await page.locator('#acct-dot').isHidden()) throw new Error('no pink dot on 帳戶 for guest with items');
+  await page.click('#go-acct');
+  await expectText('.sheet', '唔開帳戶都用得');
+  await page.click('#s-claim');
+  await page.fill('#n-code', 'justinagood');
+  await page.click('#n-go');
+  await expectText('#n-err', '英文同數字');
+  await page.fill('#n-code', 'justina1010');
+  await shot('08-claim');
+  await page.click('#n-go');
   await expectText('.chip', '唇膏');
+  if (await page.locator('#acct-dot').isVisible()) throw new Error('dot still showing after account made');
+});
+
+await step('刪咗網站／換手機：輸入同一組魔法碼搵返資料；打錯有提示', async () => {
+  await page.waitForTimeout(800);
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await expectText('.empty', '魔法寶庫仲係空嘅');
+  await page.click('[data-r-login]');
+  await page.fill('#n-code', 'justina1011');
+  await page.click('#n-go');
+  await expectText('#n-err', '搵唔到');
+  await page.fill('#n-code', 'justina1010');
+  await page.click('#n-go');
+  await expectText('.chip', '唇膏');
+  await page.click('#go-acct');
+  await page.click('#s-show');
+  await expectText('#s-code', 'justina1010');
+  await shot('09-settings');
+  await page.mouse.click(195, 40);
 });
 
 await step('冇 console error', async () => {

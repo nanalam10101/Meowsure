@@ -54,6 +54,17 @@ export async function setJSON(key, value, ttlSeconds) {
   await redis(cmd);
 }
 
+// Returns true if the key was free and is now set (atomic on Redis).
+export async function setJSONIfAbsent(key, value) {
+  const v = JSON.stringify(value);
+  if (!redisConfig()) {
+    if (memory.has(key)) return false;
+    memory.set(key, { v, exp: 0 });
+    return true;
+  }
+  return (await redis(['SET', key, v, 'NX'])) === 'OK';
+}
+
 export async function del(key) {
   if (!redisConfig()) { memory.delete(key); return; }
   await redis(['DEL', key]);

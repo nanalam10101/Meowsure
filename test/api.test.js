@@ -20,20 +20,34 @@ function call(handler, { method = 'POST', body, token } = {}) {
   });
 }
 
-test('create account, login, wrong PIN, lockout after 8 tries', async () => {
+async function guest() {
+  return (await call(account, { body: { action: 'guest' } })).data;
+}
+
+test('guest first, then 開帳戶 with one 魔法碼; same code opens the same data; rules + guess limit', async () => {
   _resetMemory();
-  const bad = await call(account, { body: { action: 'create', pin: '12a4' } });
-  assert.ok(bad.data.error);
-  const made = await call(account, { body: { action: 'create', pin: '1234' } });
-  assert.equal(made.status, 200);
-  const { userId } = made.data;
-  assert.match(userId, /^[a-z0-9]{10}$/);
-  const ok = await call(account, { body: { action: 'login', userId, pin: '1234' } });
-  assert.equal(ok.status, 200);
-  for (let i = 0; i < 8; i++) assert.equal((await call(account, { body: { action: 'login', userId, pin: '0000' } })).data.code, 401);
-  const locked = await call(account, { body: { action: 'login', userId, pin: '1234' } });
-  assert.equal(locked.data.code, 429);
-  assert.equal(locked.data.token, undefined);
+  const g = await guest();
+  const claim = (token, code) => call(account, { token, body: { action: 'claim', code } });
+  for (const bad of ['justinagood', '12345678', 'ab1', '呀妹nana1', 'justina 10']) assert.ok((await claim(g.token, bad)).data.error, `${bad} refused`);
+  const ok = await claim(g.token, 'Justina1010');
+  assert.equal(ok.data.userId, g.userId, 'keeps the same account, so the phone data stays');
+  assert.match((await claim(g.token, 'other1234')).data.error, /已經有魔法碼/);
+  const g2 = await guest();
+  assert.match((await claim(g2.token, 'justina1010')).data.error, /有人用咗/);
+  const login = await call(account, { body: { action: 'login', code: 'justina1010' } });
+  assert.equal(login.data.userId, g.userId);
+  const wrong = await call(account, { body: { action: 'login', code: 'nobody1234' } });
+  assert.match(wrong.data.error, /搵唔到/);
+  for (let i = 0; i < 10; i++) await call(account, { body: { action: 'login', code: `guess${i}abc1` } });
+  const blocked = await call(account, { body: { action: 'login', code: 'justina1010' } });
+  assert.equal(blocked.data.code, 429);
+  assert.equal(blocked.data.token, undefined);
+});
+
+test('guest accounts are limited per IP per day', async () => {
+  _resetMemory();
+  for (let i = 0; i < 20; i++) assert.ok((await guest()).token);
+  assert.ok((await guest()).error);
 });
 
 test('token: valid, tampered, expired', () => {
@@ -45,7 +59,7 @@ test('token: valid, tampered, expired', () => {
 
 test('inventory: needs token, saves with revision, 409 on stale revision', async () => {
   _resetMemory();
-  const { data } = await call(account, { body: { action: 'create', pin: '4321' } });
+  const data = await guest();
   assert.equal((await call(inventory, { method: 'GET' })).status, 401);
   const first = await call(inventory, { method: 'GET', token: data.token });
   assert.equal(first.data.rev, 0);
@@ -60,7 +74,7 @@ test('inventory: needs token, saves with revision, 409 on stale revision', async
 test('identify (mock AI) returns clean fields; refuses without token or input', async () => {
   _resetMemory();
   process.env.MOCK_AI = '1';
-  const { data } = await call(account, { body: { action: 'create', pin: '1111' } });
+  const data = await guest();
   assert.equal((await call(identifyApi, { body: { text: 'x' } })).status, 401);
   assert.equal((await call(identifyApi, { token: data.token, body: {} })).status, 400);
   const front = await call(identifyApi, { token: data.token, body: { image: 'AAAA', side: 'front' } });
@@ -95,4 +109,41 @@ test('cleanResult and prompt guard against bad output', () => {
   assert.equal(r.expiry, null);
   assert.equal(r.paoMonths, null);
   assert.match(buildPrompt({ side: 'back' }), /BACK/);
+});
+
+test('gemini: falls back to the next model on 404, maps key errors', async () => {
+  process.env.GEMINI_API_KEY = 'k';
+  process.env.GEMINI_MODEL = 'no-such-model';
+  const tried = [];
+  const fake = async (url) => {
+    tried.push(url.match(/models\/([^:]+)/)[1]);
+    if (tried.length === 1) return { ok: false, status: 404, json: async () => ({ error: { message: 'not found' } }) };
+    return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: '{"type":"lipbalm","name":"潤唇膏"}' }] } }] }) };
+  };
+  const r = await identify({ imageBase64: 'A' }, fake);
+  assert.equal(tried[0], 'no-such-model');
+  assert.equal(r.type, 'lipbalm');
+  const badKey = async () => ({ ok: false, status: 400, json: async () => ({ error: { message: 'API key not valid' } }) });
+  await assert.rejects(identify({ imageBase64: 'A' }, badKey), (e) => e.code === 'key');
+  delete process.env.GEMINI_MODEL;
+  delete process.env.GEMINI_API_KEY;
+});
+
+test('identify API explains missing key in plain words', async () => {
+  _resetMemory();
+  delete process.env.GEMINI_API_KEY;
+  const data = await guest();
+  const r = await call(identifyApi, { token: data.token, body: { image: 'AAAA' } });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.code, 'nokey');
+  assert.match(r.data.error, /GEMINI_API_KEY/);
+});
+
+test('on Vercel without a database the API refuses instead of losing data', async () => {
+  process.env.VERCEL = '1';
+  const r = await call(account, { body: { action: 'guest' } });
+  assert.equal(r.data.code, 'nodb');
+  const health = await new Promise((ok) => import('../api/health.js').then((m) => m.default({}, { setHeader() {}, end: (d) => ok(JSON.parse(d)) })));
+  assert.equal(health.database, 'NOT connected');
+  delete process.env.VERCEL;
 });

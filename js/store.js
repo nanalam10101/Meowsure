@@ -84,6 +84,13 @@ export async function push() {
   }
 }
 
+// Before logging into an existing account: keep this phone's items so they merge into it.
+export function prepareMerge() {
+  const hasData = state.doc.products.length || state.doc.done.length;
+  state = { ...state, rev: 0, dirty: Boolean(hasData) };
+  persist();
+}
+
 export function resetLocal() {
   state = { doc: emptyDoc(), rev: 0, dirty: false };
   persist();

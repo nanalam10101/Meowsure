@@ -2,11 +2,19 @@
 import { readBody, send } from './_lib/http.js';
 import { userFromRequest } from './_lib/auth.js';
 import { identify } from './_lib/gemini.js';
+import { getJSON, setJSON } from './_lib/store.js';
+
+const DAILY_LIMIT = 150;
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return send(res, 405, { error: 'method' });
-  if (!userFromRequest(req)) return send(res, 401, { error: '請重新登入' });
+  const userId = userFromRequest(req);
+  if (!userId) return send(res, 401, { error: '請重新登入' });
   try {
+    const usageKey = `aiuse:${new Date().toISOString().slice(0, 10)}:${userId}`;
+    const used = (await getJSON(usageKey)) || 0;
+    if (used >= DAILY_LIMIT) return send(res, 200, { error: '今日鑒定咗好多次，聽日再試', code: 'daily' });
+    await setJSON(usageKey, used + 1, 86400);
     const body = await readBody(req);
     const imageBase64 = typeof body.image === 'string' ? body.image.replace(/^data:image\/\w+;base64,/, '') : null;
     const text = typeof body.text === 'string' ? body.text.trim() : '';

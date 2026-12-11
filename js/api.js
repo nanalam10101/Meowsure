@@ -14,9 +14,15 @@ export function session() {
   return token && userId ? { token, userId } : null;
 }
 
-export function saveSession({ token, userId }) {
+export function saveSession({ token, userId }, code) {
   storage.set(TOKEN_KEY, token);
   storage.set(USER_KEY, userId);
+  if (code) storage.set('ms_code', code);
+}
+
+// The 魔法碼 is kept on this phone so 設定 can show it; empty = not saved yet (guest).
+export function accountName() {
+  return storage.get('ms_code') || '';
 }
 
 export function clearSession() {
@@ -44,8 +50,9 @@ async function call(path, { method = 'GET', body, timeout = 15000 } = {}) {
 }
 
 export const api = {
-  createAccount: (pin) => call('/api/account', { method: 'POST', body: { action: 'create', pin } }),
-  login: (userId, pin) => call('/api/account', { method: 'POST', body: { action: 'login', userId, pin } }),
+  guest: () => call('/api/account', { method: 'POST', body: { action: 'guest' } }),
+  claim: (code) => call('/api/account', { method: 'POST', body: { action: 'claim', code } }),
+  login: (code) => call('/api/account', { method: 'POST', body: { action: 'login', code } }),
   pull: () => call('/api/inventory'),
   push: (doc, rev) => call('/api/inventory', { method: 'PUT', body: { doc, rev } }),
   identify: (payload) => call('/api/identify', { method: 'POST', body: payload, timeout: 12000 }),

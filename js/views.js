@@ -3,8 +3,11 @@ import { $, esc, icon, LENS, SPARK, BACK, CAMERA } from './dom.js';
 import { doneSummary, expiryStatus, formatDate, pickQuote, search, typeSummary, undoDone } from './model.js';
 import { typeOf } from './taxonomy.js';
 import { commit, getDoc } from './store.js';
+import { accountName } from './api.js';
 
-export function renderHome(app, { onType, onAdd, onSettings, onDone }) {
+const REMIND_AFTER = 3; // items
+
+export function renderHome(app, { onType, onAdd, onSettings, onDone, onAccount, onLogin }) {
   app.onclick = null;
   app.innerHTML = `
     <header class="head">
@@ -13,7 +16,7 @@ export function renderHome(app, { onType, onAdd, onSettings, onDone }) {
     </header>
     <label class="search">${LENS}<input id="q" type="text" placeholder="尋找倉庫" aria-label="尋找倉庫" autocomplete="off" enterkeyhint="search"><button type="button" class="clear" id="q-clear" aria-label="清除" hidden>×</button></label>
     <div id="list"></div>
-    <nav class="links"><button type="button" id="go-done">任務完成</button><button type="button" id="go-set">設定</button></nav>
+    <nav class="links"><button type="button" id="go-done">任務完成</button><button type="button" id="go-acct" aria-label="帳戶">帳戶<span id="acct-dot" class="dot" hidden></span></button><button type="button" id="go-set">設定</button></nav>
     <a class="credit" href="https://www.instagram.com/mcjustina1010/" target="_blank" rel="noopener">by @MCjustina1010</a>
     <button type="button" class="fab" id="add">${CAMERA()}入倉庫</button>`;
 
@@ -22,13 +25,16 @@ export function renderHome(app, { onType, onAdd, onSettings, onDone }) {
     const v = q.value.trim();
     $('#q-clear', app).hidden = !v;
     $('#list', app).innerHTML = v ? resultsHTML(v) : indexHTML();
+    $('#acct-dot', app).hidden = !shouldNudge();
   };
   q.addEventListener('input', draw);
   $('#q-clear', app).addEventListener('click', () => { q.value = ''; draw(); q.focus(); });
   $('#add', app).addEventListener('click', onAdd);
   $('#go-set', app).addEventListener('click', onSettings);
   $('#go-done', app).addEventListener('click', onDone);
+  $('#go-acct', app).addEventListener('click', onAccount);
   $('#list', app).addEventListener('click', (e) => {
+    if (e.target.closest('[data-r-login]')) return onLogin();
     const b = e.target.closest('[data-type]');
     if (b) onType(b.dataset.type);
   });
@@ -36,10 +42,16 @@ export function renderHome(app, { onType, onAdd, onSettings, onDone }) {
   return { redraw: draw };
 }
 
+// Guests with a few items get a small pink dot on 帳戶 (registration stays optional).
+function shouldNudge() {
+  if (accountName()) return false;
+  return getDoc().products.reduce((n, p) => n + p.units.length, 0) >= REMIND_AFTER;
+}
+
 function indexHTML() {
   const cats = typeSummary(getDoc());
   if (!cats.length) {
-    return `<p class="empty">魔法寶庫仲係空嘅<br>撳下面「入倉庫」影第一件寶物</p>`;
+    return `<p class="empty">魔法寶庫仲係空嘅<br>撳下面「入倉庫」影第一件寶物<br><button type="button" class="linkbtn" data-r-login style="font-size:14px">已經有帳戶？登入</button></p>`;
   }
   const anyAlert = cats.some((c) => c.items.some((i) => i.alert));
   return cats.map((c) => `
