@@ -12,7 +12,23 @@ let page = null;
 const FAST_MS = 3000; // after this, open 確認卡 and let the AI answer fill in later
 
 makeDust();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+// Auto-update: check for a new version whenever the app comes back to the screen.
+// When one arrives, reload by itself — but never in the middle of adding/editing (data is
+// already saved on the phone, only an open form would be lost).
+if ('serviceWorker' in navigator) {
+  const hadController = Boolean(navigator.serviceWorker.controller);
+  navigator.serviceWorker.register('/sw.js').then((reg) => {
+    const check = () => reg.update().catch(() => {});
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+    setInterval(check, 30 * 60 * 1000);
+  }).catch(() => {});
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController) return; // first install, nothing old on screen
+    const busy = () => document.querySelector('.sheet, .camera');
+    const go = () => { if (busy()) return setTimeout(go, 1500); sessionStorage.setItem('ms_updated', '1'); location.reload(); };
+    go();
+  });
+}
 subscribe(() => page?.redraw?.());
 addEventListener('hashchange', route);
 start();
@@ -20,6 +36,7 @@ start();
 async function start() {
   if (location.hash.startsWith('#acct=')) history.replaceState(null, '', '/');
   route();
+  try { if (sessionStorage.getItem('ms_updated')) { sessionStorage.removeItem('ms_updated'); toast('已更新到最新版本 ✨'); } } catch {}
   if (!session()) await ensureGuest();
   pull();
 }
