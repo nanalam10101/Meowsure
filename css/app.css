@@ -180,3 +180,6 @@ h1 { margin: 0; font-family: var(--serif); font-size: 32px; font-weight: 700; le
 .opts.icons { gap: 8px; }
 .opt.ic { width: 44px; height: 44px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 14px; }
 .opt.ic.on { box-shadow: 0 0 0 2px var(--gold) inset; }
+.backpill { margin-top: 12px; padding: 8px 16px; border-radius: 18px; border: 1px solid var(--gold-line); background: rgba(255,255,255,.08); color: var(--gold-line); font-size: 14px; }
+.backpill.on { background: var(--gold-line); color: #2A1D22; font-weight: 500; }
+.backpill.done { border-color: transparent; color: #C9B7BE; }

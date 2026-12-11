@@ -7,6 +7,7 @@ import { customTypes } from './taxonomy.js';
 import { openAccount, openConfirm, openSettings, openType } from './sheets.js';
 import { openCamera } from './camera.js';
 import { base64Of } from './image.js';
+import { addMonths, todayISO } from './model.js';
 
 const app = $('#app');
 let page = null;
@@ -154,6 +155,13 @@ async function backPhoto() {
   return res || {};
 }
 
+// Front gives name/brand/type, back gives the expiry (or open-jar months).
+function withBack(front, back) {
+  const exp = back?.expiry || (back?.paoMonths ? addMonths(todayISO(), back.paoMonths) : null);
+  if (!front) return exp ? { type: 'other', expiry: exp } : null;
+  return exp ? { ...front, expiry: exp } : front;
+}
+
 async function startAdd() {
   const r = await openCamera();
   if (!r) return;
@@ -167,7 +175,13 @@ async function startAdd() {
     return;
   }
   // start every identification straight away, then confirm one by one
-  const items = r.photos.map((image) => ({ image, pending: identify({ image: base64Of(image), side: 'front' }) }));
+  const items = r.photos.map((image, i) => {
+    const front = identify({ image: base64Of(image), side: 'front' });
+    const backImg = r.backs?.[i];
+    if (!backImg) return { image, pending: front };
+    const back = identify({ image: base64Of(backImg), side: 'back' });
+    return { image, pending: Promise.all([front, back]).then(([f, b]) => withBack(f, b)) };
+  });
   for (let i = 0; i < items.length; i++) {
     const it = items[i];
     const close = showLoading(it.image, items.length > 1 ? `${i + 1} / ${items.length}` : '');

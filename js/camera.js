@@ -6,12 +6,15 @@ import { fromFile, fromVideo } from './image.js';
 const MODES = [['photo', '影相'], ['burst', '連拍'], ['type', '打字'], ['paste', '貼圖']];
 
 // opts: { side: 'front'|'back', single: bool }
-// resolves { photos: [dataURL...] } | { text } | null (closed)
+// resolves { photos: [dataURL...], backs: [dataURL|null...] } | { text } | null (closed)
+// 連拍: every shot is a front by default; 「＋ 影背面」 makes the NEXT shot the back of the last product.
 export function openCamera({ side = 'front', single = false } = {}) {
   return new Promise((resolve) => {
     let mode = 'photo';
     let stream = null;
     const shots = [];
+    const backs = [];
+    let nextBack = false;
     const root = document.createElement('section');
     root.className = 'camera';
     root.setAttribute('role', 'dialog');
@@ -31,8 +34,9 @@ export function openCamera({ side = 'front', single = false } = {}) {
     }
 
     function render() {
-      const sideBar = side === 'back'
-        ? '<div class="side"><span>① 正面</span><span class="on">② 背面 · 影到期日</span></div>'
+      const backNow = side === 'back' || (mode === 'burst' && nextBack);
+      const sideBar = backNow
+        ? `<div class="side"><span>① 正面</span><span class="on">② 背面${side === 'back' ? ' · 影到期日' : ` · 第 ${shots.length} 件`}</span></div>`
         : '<div class="side"><span class="on">① 正面</span><span>② 背面 · 可略過</span></div>';
       const body = mode === 'type'
         ? `<div class="view" style="display:flex;align-items:center"><div class="typebox"><input id="k-text" placeholder="例如：Dior 唇膏 999" aria-label="產品名" autocomplete="off"><button type="button" class="primary" id="k-go" style="margin-top:0">魔法鑒定</button></div></div>`
@@ -44,12 +48,20 @@ export function openCamera({ side = 'front', single = false } = {}) {
               <span class="corner" style="right:22px;top:22px;border-right-width:2px;border-top-width:2px;border-radius:0 10px 0 0"></span>
               <span class="corner" style="left:22px;bottom:22px;border-left-width:2px;border-bottom-width:2px;border-radius:0 0 0 10px"></span>
               <span class="corner" style="right:22px;bottom:22px;border-right-width:2px;border-bottom-width:2px;border-radius:0 0 10px 0"></span>
-              <p class="hint">${side === 'back' ? '影背面嘅到期日或者開封後符號（例如 12M）' : '對準產品正面，影到個名最好'}</p>
+              <p class="hint">${backNow ? '影背面嘅到期日或者開封後符號（例如 12M）' : '對準產品正面，影到個名最好'}</p>
             </div>`;
       const last = shots[shots.length - 1];
+      const lastHasBack = Boolean(backs[shots.length - 1]);
+      const backBtn = mode === 'burst' && shots.length
+        ? (nextBack
+          ? '<button type="button" class="backpill on" id="k-back">✕ 唔影背面，返去影正面</button>'
+          : lastHasBack
+            ? `<span class="backpill done">✓ 第 ${shots.length} 件已影背面</span>`
+            : `<button type="button" class="backpill" id="k-back">＋ 影第 ${shots.length} 件背面（到期日）</button>`)
+        : '';
       const controls = mode === 'photo' || mode === 'burst'
-        ? `<div class="shutter-row">
-             <button type="button" class="sqbtn" id="k-gallery" aria-label="由相簿揀">${mode === 'burst' && last ? `<img src="${last}" alt=""><span class="badge">${shots.length}</span>` : '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#E3C17E" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v14H4zM4 15l5-5 5 5 2-2 4 4"></path></svg>'}</button>
+        ? `${backBtn}<div class="shutter-row">
+             <button type="button" class="sqbtn" id="k-gallery" aria-label="由相簿揀">${mode === 'burst' && last ? `<img src="${last}" alt=""><span class="badge">${shots.length}${lastHasBack ? '·背' : ''}</span>` : '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#E3C17E" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v14H4zM4 15l5-5 5 5 2-2 4 4"></path></svg>'}</button>
              <button type="button" class="shutter" id="k-shoot" aria-label="影相"><span></span></button>
              ${mode === 'burst' ? `<button type="button" class="sqbtn" id="k-done" style="width:auto;padding:0 12px"${shots.length ? '' : ' disabled'}>完成</button>` : '<span style="width:52px"></span>'}
            </div>`
@@ -96,16 +108,19 @@ export function openCamera({ side = 'front', single = false } = {}) {
     }
 
     function got(url) {
-      if (mode === 'burst') { shots.push(url); render(); return; }
+      if (mode === 'burst' && nextBack && shots.length) { backs[shots.length - 1] = url; nextBack = false; toast(`已加第 ${shots.length} 件背面`); render(); return; }
+      if (mode === 'burst') { shots.push(url); backs.push(null); render(); return; }
       finish({ photos: [url] });
     }
 
     root.addEventListener('click', async (e) => {
       const b = e.target.closest('button');
       if (!b) return;
-      if (b.id === 'k-close') return finish(shots.length ? { photos: shots } : null);
+      if (b.id === 'k-close') return finish(shots.length ? { photos: shots, backs } : null);
+      if (b.id === 'k-back') { nextBack = !nextBack; return render(); }
       if (b.dataset.mode) {
         mode = b.dataset.mode;
+        nextBack = false;
         if (mode !== 'photo' && mode !== 'burst') { stream?.getTracks().forEach((t) => t.stop()); stream = null; }
         return render();
       }
@@ -117,8 +132,8 @@ export function openCamera({ side = 'front', single = false } = {}) {
         return picker.click();
       }
       if (b.id === 'k-sys') { picker.setAttribute('capture', 'environment'); picker.multiple = false; return picker.click(); }
-      if (b.id === 'k-gallery' || b.id === 'k-pick') { picker.removeAttribute('capture'); picker.multiple = mode === 'burst'; return picker.click(); }
-      if (b.id === 'k-done') return finish({ photos: shots });
+      if (b.id === 'k-gallery' || b.id === 'k-pick') { picker.removeAttribute('capture'); picker.multiple = mode === 'burst' && !nextBack; return picker.click(); }
+      if (b.id === 'k-done') return finish({ photos: shots, backs });
       if (b.id === 'k-go') {
         const text = $('#k-text', root).value.trim();
         if (!text) return toast('打個產品名先');
@@ -145,7 +160,12 @@ export function openCamera({ side = 'front', single = false } = {}) {
     picker.addEventListener('change', async () => {
       const files = [...picker.files];
       picker.value = '';
-      if (mode === 'burst') { for (const f of files) shots.push(await fromFile(f).catch(() => null)); shots.splice(0, shots.length, ...shots.filter(Boolean)); render(); return; }
+      if (mode === 'burst' && nextBack) { if (files[0]) takeFromFile(files[0]); return; }
+      if (mode === 'burst') {
+        for (const f of files) { const url = await fromFile(f).catch(() => null); if (url) { shots.push(url); backs.push(null); } }
+        render();
+        return;
+      }
       takeFromFile(files[0]);
     });
 
