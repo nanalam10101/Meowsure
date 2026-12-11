@@ -1,5 +1,5 @@
 // Offline cache for the app shell. Bump VERSION on every deploy.
-const VERSION = 'meowsure-v4';
+const VERSION = 'meowsure-v9';
 const SHELL = [
   '/', '/index.html', '/css/app.css', '/manifest.webmanifest',
   '/js/app.js', '/js/api.js', '/js/store.js', '/js/model.js', '/js/taxonomy.js', '/js/dom.js', '/js/views.js', '/js/sheets.js', '/js/camera.js', '/js/image.js',

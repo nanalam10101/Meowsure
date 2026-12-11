@@ -46,10 +46,15 @@ export async function pull() {
   const r = await api.pull();
   if (!r.ok) return r;
   const remote = { doc: sanitizeDoc(r.data.doc), rev: r.data.rev };
-  if (state.dirty && remote.rev !== state.rev) {
+  if (remote.rev < state.rev) {
+    // server copy is older than ours (e.g. database was reset): keep ours and send it back up
+    state = { doc: mergeDocs(state.doc, remote.doc), rev: remote.rev, dirty: true };
+    persist(); emit(); push();
+  } else if (state.dirty && remote.rev !== state.rev) {
     state = { doc: mergeDocs(state.doc, remote.doc), rev: remote.rev, dirty: true };
     persist(); emit(); push();
   } else if (!state.dirty) {
+    if (state.doc.products.length) storage.set('ms_doc_backup', JSON.stringify(state.doc));
     state = { ...remote, dirty: false };
     persist(); emit();
   } else {
@@ -77,6 +82,13 @@ export async function push() {
   } finally {
     pushing = false;
   }
+}
+
+// Before logging into an existing account: keep this phone's items so they merge into it.
+export function prepareMerge() {
+  const hasData = state.doc.products.length || state.doc.done.length;
+  state = { ...state, rev: 0, dirty: Boolean(hasData) };
+  persist();
 }
 
 export function resetLocal() {

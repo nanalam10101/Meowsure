@@ -3,7 +3,7 @@ import { $, esc, icon, openSheet, toast, PEN, CHECK, CAMERA, SPARK } from './dom
 import { CATEGORIES, TYPES, typeOf } from './taxonomy.js';
 import { addToDoc, addUnit, addMonths, deleteProduct, editProduct, expiryStatus, findMatch, formatDate, productsOfType, setUnitExpiry, todayISO, useUnit } from './model.js';
 import { commit, getDoc } from './store.js';
-import { session } from './api.js';
+import { accountName } from './api.js';
 
 function typeOptions(selected) {
   return CATEGORIES.map((c) => `<optgroup label="${c.label}">${TYPES.filter((t) => t.cat === c.key)
@@ -35,7 +35,7 @@ function pickDate(initial) {
 // ---------- 確認卡 ----------
 // item: { image (dataURL|null), result (fields|null), pending (Promise|null) }
 // onBackPhoto(): Promise<{expiry, paoMonths}|null>  (opens the camera on the back side)
-export function openConfirm(item, { onBackPhoto } = {}) {
+export function openConfirm(item, { onBackPhoto, aiError } = {}) {
   return new Promise((resolve) => {
     const f = { brand: null, name: null, shade: null, type: 'other', qty: 1, exp: null };
     const touched = new Set();
@@ -50,7 +50,7 @@ export function openConfirm(item, { onBackPhoto } = {}) {
             <input id="c-name" aria-label="產品名" placeholder="產品名" style="border:0;outline:0;background:transparent;font-family:var(--serif);font-size:24px;font-weight:700;min-width:0;flex:1;padding:0">
             <button class="pen" type="button" data-focus="c-name" aria-label="改名">${PEN}</button>
           </div>
-          <input id="c-brand" aria-label="品牌" placeholder="品牌（可以留空）" style="border:0;outline:0;background:transparent;font-family:var(--script);font-size:22px;color:#B88A3E;width:100%;padding:0">
+          <input id="c-brand" aria-label="品牌" placeholder="品牌（可以留空）" style="border:0;outline:0;background:transparent;font-family:var(--brandfont);font-weight:700;font-size:15px;color:#B88A3E;width:100%;padding:4px 0 0">
           <span id="c-wait" class="sub">${waiting ? '<span class="shimmer" style="width:90px;height:14px"></span> 呀妹鑒定緊…' : ''}</span>
         </div>
       </div>
@@ -68,7 +68,8 @@ export function openConfirm(item, { onBackPhoto } = {}) {
           <button type="button" class="opt" data-pick>揀日期</button>
         </div>
       </div>
-      <button type="button" class="primary" id="c-save">${CHECK}入倉庫</button>`;
+      <button type="button" class="primary" id="c-save">${CHECK}入倉庫</button>
+      <div style="text-align:center;margin-top:6px"><button type="button" class="linkbtn" id="c-skip" style="color:var(--muted)">唔要呢件</button></div>`;
 
     let saved = false;
     const sheet = openSheet(html, { label: '確認入倉庫', onClose: () => resolve(saved) });
@@ -112,6 +113,7 @@ export function openConfirm(item, { onBackPhoto } = {}) {
         else if (r?.paoMonths) { f.exp = addMonths(todayISO(), r.paoMonths); fill(); toast(`開封後 ${r.paoMonths} 個月`); }
         else if (r) toast('背面認唔到日期，可以自己揀');
       }
+      if (b.id === 'c-skip') { sheet.close(); return; }
       if (b.id === 'c-save') {
         const res = addToDoc(getDoc(), { ...f, name: f.name || typeOf(f.type).label }, f.qty, f.exp);
         commit(res.doc);
@@ -124,7 +126,7 @@ export function openConfirm(item, { onBackPhoto } = {}) {
     fill();
     if (waiting) {
       item.pending.then((r) => {
-        $('#c-wait', el).textContent = r ? '' : '認唔到，自己填住先';
+        $('#c-wait', el).textContent = r ? '' : `認唔到（${aiError?.() || '暫時用唔到'}），自己填住先`;
         if (r) { Object.assign(f, Object.fromEntries(Object.entries(pick(r)).filter(([k]) => !touched.has(k)))); fill(); }
       });
     }
@@ -222,20 +224,31 @@ export function openEdit(pid, { onDone } = {}) {
 }
 
 // ---------- 設定 ----------
-export function openSettings({ onLogout }) {
-  const s = session();
-  const link = `${location.origin}/#acct=${s?.userId || ''}`;
+// 帳戶 (optional): keep this phone's items under a 魔法碼, or log in on a new phone.
+export function openAccount({ onLogout, onClaim, onLogin }) {
+  const code = accountName();
+  const sheet = openSheet(`
+    <h2 style="margin-top:8px">帳戶</h2>
+    ${code ? `
+      <div class="field"><span>你嘅魔法碼</span><span style="display:flex;align-items:center;gap:8px"><b id="s-code" style="font-size:16px;letter-spacing:1px">${esc(code.slice(0, 2))}••••${esc(code.slice(-2))}</b><button type="button" class="linkbtn" id="s-show" style="font-size:13px;padding:6px 0">顯示</button></span></div>
+      <p class="sub" style="font-size:14px;line-height:1.7;margin:10px 0 4px">換手機或者刪咗網站：撳「已經有帳戶？登入」，輸入魔法碼就搵返晒。唔好話俾人知。</p>
+      <div style="text-align:center;margin-top:16px"><button type="button" class="linkbtn danger" id="s-out">登出呢部手機</button></div>`
+    : `
+      <p class="sub" style="font-size:14px;line-height:1.7;margin:10px 0 4px">唔開帳戶都用得。不過而家啲寶物只係記喺呢部手機，刪咗網站、換手機或者清咗 Safari 就會冇晒。<br>改一組魔法碼（可選），之後喺邊部手機都搵得返。</p>
+      <div class="opts" style="margin-top:14px"><button type="button" class="opt cam" id="s-claim">開帳戶</button><button type="button" class="opt" id="s-login">已經有帳戶？登入</button></div>`}`, { label: '帳戶' });
+  const el = sheet.el;
+  $('#s-claim', el)?.addEventListener('click', () => { sheet.close(); onClaim(); });
+  $('#s-login', el)?.addEventListener('click', () => { sheet.close(); onLogin(); });
+  $('#s-show', el)?.addEventListener('click', (e) => { $('#s-code', el).textContent = code; e.currentTarget.remove(); });
+  $('#s-out', el)?.addEventListener('click', () => { sheet.close(); onLogout(); });
+}
+
+export function openSettings() {
   const sheet = openSheet(`
     <h2 style="margin-top:8px">設定</h2>
-    <p class="sub" style="font-size:14px;line-height:1.7;margin:10px 0 4px">換手機、或者 Safari 清咗資料，用呢條還原連結 + 你嘅 PIN 就搵返晒啲寶物。記得收好。</p>
-    <div class="field"><span>還原連結</span><input id="s-link" readonly value="${esc(link)}" style="font-size:13px"></div>
-    <div class="opts"><button type="button" class="opt" id="s-copy">複製還原連結</button><button type="button" class="opt" id="s-export">下載備份</button></div>
-    <p class="sub" style="font-size:13px;line-height:1.7;margin-top:16px">iPhone：Safari 撳「Share」→「Add to Home Screen」，就可以好似 app 咁用。</p>
-    <div style="text-align:center;margin-top:16px"><button type="button" class="linkbtn danger" id="s-out">登出呢部手機</button></div>`, { label: '設定' });
+    <div class="opts" style="margin-top:14px"><button type="button" class="opt" id="s-export">下載備份</button></div>
+    <p class="sub" style="font-size:13px;line-height:1.7;margin-top:16px">iPhone：Safari 撳「Share」→「Add to Home Screen」，就可以好似 app 咁用。</p>`, { label: '設定' });
   const el = sheet.el;
-  $('#s-copy', el).addEventListener('click', async () => {
-    try { await navigator.clipboard.writeText(link); toast('複製咗'); } catch { $('#s-link', el).select(); toast('長按連結自己複製'); }
-  });
   $('#s-export', el).addEventListener('click', () => {
     const blob = new Blob([JSON.stringify(getDoc(), null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
@@ -244,5 +257,4 @@ export function openSettings({ onLogout }) {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   });
-  $('#s-out', el).addEventListener('click', () => { sheet.close(); onLogout(); });
 }

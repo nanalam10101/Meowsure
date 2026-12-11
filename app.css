@@ -9,9 +9,10 @@
   --shade: #F4A3BF;
   --shade-line: #E683A6;
   --sheet: #FFFBF8;
-  --serif: 'Noto Serif TC', serif;
+  --serif: 'Noto Sans TC', -apple-system, sans-serif;
   --sans: 'Noto Sans TC', -apple-system, sans-serif;
-  --script: 'Parisienne', cursive;
+  --script: 'Libre Baskerville', Georgia, serif;
+  --brandfont: 'Libre Baskerville', Georgia, serif;
   --safe-b: env(safe-area-inset-bottom, 0px);
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -33,7 +34,7 @@ a { color: var(--pink); }
 /* header */
 .head { display: flex; align-items: flex-end; justify-content: space-between; padding: 8px 4px 0 22px; min-height: 178px; }
 .head-text { padding-bottom: 22px; }
-.brand-script { display: block; font-family: var(--script); font-size: 36px; line-height: 1.2; color: #B88A3E; }
+.brand-script { display: block; font-family: var(--script); font-style: italic; font-size: 30px; line-height: 1.25; color: #B88A3E; }
 h1 { margin: 0; font-family: var(--serif); font-size: 32px; font-weight: 700; letter-spacing: 3px; }
 .head img { width: 150px; height: auto; margin-bottom: -18px; }
 
@@ -73,7 +74,7 @@ h1 { margin: 0; font-family: var(--serif); font-size: 32px; font-weight: 700; le
 .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 58px; border-bottom: 1px solid rgba(227,193,126,.35); background: transparent; border-left: 0; border-right: 0; border-top: 0; width: 100%; text-align: left; padding: 6px 0; font-size: 16px; }
 .row .l { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .row .r { display: flex; flex-direction: column; align-items: flex-end; flex-shrink: 0; }
-.bname { display: block; font-family: var(--script); font-size: 21px; color: #B88A3E; line-height: 1.15; }
+.bname { display: block; font-family: var(--brandfont); font-weight: 700; font-size: 14px; letter-spacing: .3px; color: #B88A3E; line-height: 1.45; }
 .pname { display: block; }
 .cnt { font-family: var(--serif); font-size: 18px; font-weight: 700; color: var(--pink); }
 .sub { font-size: 12px; color: var(--muted); }
@@ -160,15 +161,19 @@ h1 { margin: 0; font-family: var(--serif); font-size: 32px; font-weight: 700; le
 .auth { max-width: 420px; margin: 0 auto; padding: 40px 28px; text-align: center; }
 .auth img { width: 170px; height: auto; }
 .auth p { color: var(--muted); line-height: 1.7; }
-.pin { display: flex; justify-content: center; gap: 12px; margin: 18px 0 6px; }
-.pin input { width: 54px; height: 62px; border-radius: 16px; border: 1px solid var(--gold-soft); background: rgba(255,255,255,.9); text-align: center; font-size: 26px; font-family: var(--serif); }
+.pin { display: flex; justify-content: center; gap: 8px; margin: 18px 0 6px; }
+.namebox { width: 100%; height: 54px; margin-top: 14px; border-radius: 27px; border: 1px solid var(--gold-soft); background: rgba(255,255,255,.9); text-align: center; font-size: 20px; letter-spacing: 1px; }
+.pin input { width: 44px; height: 56px; border-radius: 16px; border: 1px solid var(--gold-soft); background: rgba(255,255,255,.9); text-align: center; font-size: 26px; font-family: var(--serif); }
 .err { color: #A8466C; font-size: 14px; min-height: 20px; }
 
 /* done */
 .done-head { display: flex; align-items: flex-end; justify-content: space-between; padding: 0 4px 0 22px; }
-.done-head .brand-script { font-size: 31px; }
+.done-head .brand-script { font-size: 24px; }
 .done-head img { width: 132px; height: auto; }
 .back { margin: 14px 16px 0; width: 44px; height: 44px; border-radius: 22px; border: 0; background: rgba(255,255,255,.7); display: flex; align-items: center; justify-content: center; padding: 0; }
 
 .toast { position: fixed; left: 50%; bottom: calc(100px + var(--safe-b)); transform: translateX(-50%) translateY(20px); background: #4A2B37; color: #FFF6E6; padding: 10px 18px; border-radius: 20px; font-size: 14px; opacity: 0; pointer-events: none; transition: all .2s; z-index: 60; max-width: 86vw; text-align: center; }
 .toast.on { opacity: 1; transform: translateX(-50%); }
+
+.links button { position: relative; }
+.dot { position: absolute; top: 8px; right: -9px; width: 8px; height: 8px; border-radius: 4px; background: var(--pink); }
