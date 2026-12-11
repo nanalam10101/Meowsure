@@ -122,7 +122,7 @@ function identify(payload) {
   return api.identify(custom.length ? { ...payload, custom } : payload)
     .then((r) => {
       if (r.ok && !r.data.error) return r.data;
-      lastAiError = r.data.error || '暫時認唔到';
+      lastAiError = (r.data.error || `連唔到伺服器 ${r.status || ''}`.trim()) + (r.data.detail ? `｜${r.data.detail}` : '');
       return null;
     })
     .catch(() => { lastAiError = '冇網絡'; return null; });

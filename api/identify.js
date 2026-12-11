@@ -30,7 +30,10 @@ export default async function handler(req, res) {
       quota: '今日 AI 用量滿咗，等陣再試',
       timeout: '鑒定太耐',
       model: 'AI model 用唔到',
+      empty: 'AI 冇俾到答案',
+      ai: 'AI 暫時出錯',
     };
-    return send(res, 200, { error: MSG[e.code] || '暫時認唔到', code: e.code || 'ai' });
+    console.error('[identify] failed', e.code, e.detail || e.message);
+    return send(res, 200, { error: MSG[e.code] || '暫時認唔到', code: e.code || 'ai', detail: e.detail || '' });
   }
 }

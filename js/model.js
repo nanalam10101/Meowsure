@@ -6,7 +6,7 @@
 //   done:     [{ id, pid, uid (unit id), brand, name, shade, type, exp, at }]
 // }
 // Category → type (眼影盤) → product (brand + name + shade) → units (each with its own expiry).
-import { CATEGORIES, CUSTOM_ICONS, CUSTOM_KEY, TYPE_KEYS, typeOf, typesIn } from './taxonomy.js';
+import { CATEGORIES, CUSTOM_ICONS, CUSTOM_KEY, MERGED, TYPE_KEYS, typeOf, typesIn } from './taxonomy.js';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const SOON_DAYS = 30;
@@ -40,6 +40,7 @@ function sanitizeCustom(list) {
 
 // A type key is valid if it's a default one or one of this doc's live custom categories.
 function validType(key, customs) {
+  if (MERGED[key]) return MERGED[key];
   return TYPE_KEYS.includes(key) || customs.some((t) => t.key === key && !t.deleted) ? key : 'other';
 }
 

@@ -55,5 +55,5 @@ export const api = {
   login: (code) => call('/api/account', { method: 'POST', body: { action: 'login', code } }),
   pull: () => call('/api/inventory'),
   push: (doc, rev) => call('/api/inventory', { method: 'PUT', body: { doc, rev } }),
-  identify: (payload) => call('/api/identify', { method: 'POST', body: payload, timeout: 12000 }),
+  identify: (payload) => call('/api/identify', { method: 'POST', body: payload, timeout: 20000 }),
 };

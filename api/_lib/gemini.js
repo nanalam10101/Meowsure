@@ -1,7 +1,7 @@
 // Product recognition with the Gemini API. One fast request, short JSON answer.
 import { TYPES, TYPE_KEYS } from '../../js/taxonomy.js';
 
-const TIMEOUT_MS = 9000;
+const TIMEOUT_MS = 10000;
 
 // The user's own categories arrive with each request: [{key:'c_xxxx', label}].
 export function cleanCustom(list) {
@@ -30,12 +30,13 @@ const SCHEMA = {
 export function buildPrompt({ side, text, custom = [] }) {
   const typeList = [...TYPES, ...custom].map((t) => `${t.key}=${t.label}`).join(', ');
   const base = `You identify cosmetics and skincare products for a Hong Kong user's home inventory.
-Return JSON only. Fields: brand (as printed, Latin letters if printed so), name (short product name in Traditional Chinese if the product is commonly known that way, else as printed), shade (shade name/number or null), type (one of: ${typeList}; prefer the user's own c_ categories when they fit).
-expiry: printed expiry date as YYYY-MM-DD (use last day of month if only month/year), else null. paoMonths: the open-jar "period after opening" number (e.g. 12M -> 12), else null.
+Return JSON only. Fields: brand (as printed, Latin letters if printed so), name (short product name in Traditional Chinese if the product is commonly known that way, else as printed), shade (shade name/number or null), type (one of: ${typeList}; prefer the user's own c_ categories when they fit; pick the closest type even if the photo is blurry, e.g. a UV/SPF spray is sunscreen, a lip cream is lipbalm).
+expiry: the EXPIRY / use-by date as YYYY-MM-DD. Read any format: 2028.09, 09/2028, 2028-09, 09 2028, EXP 2028.09, 使用期限 2028.09, 有效期至, 保質期至, 期限, 賞味/使用期限 (Japanese), ★ marks. If only year and month, use the LAST day of that month. Never use a manufacture date (製造日期, MFG, 生產日期) or a batch/lot code as expiry. Else null.
+paoMonths: the open-jar "period after opening" number (e.g. 12M -> 12), else null.
 Do not guess brand or expiry if not visible: use null.`;
   if (text) return `${base}\nThe user typed: "${String(text).slice(0, 120)}". Infer the fields from it.`;
-  if (side === 'back') return `${base}\nThis is the BACK of the product. Focus on expiry date and the period-after-opening symbol.`;
-  return `${base}\nThis is the FRONT of the product.`;
+  if (side === 'back') return `${base}\nThis is the BACK of the product. Look carefully for the expiry date (often printed small, stamped or embossed) and the period-after-opening symbol.`;
+  return `${base}\nThis is the FRONT of the product. If an expiry date is visible anywhere, fill it too.`;
 }
 
 export function cleanResult(raw, customKeys = []) {
@@ -62,14 +63,15 @@ function mockResult({ side, text }) {
 }
 
 const FALLBACK_MODELS = ['gemini-3.5-flash-lite', 'gemini-2.5-flash-lite', 'gemini-2.5-flash'];
+const TOTAL_MS = 14000; // whole answer, including a retry on another model
 
-function fail(code, message, status = 502) {
-  return Object.assign(new Error(message), { code, status });
+function fail(code, message, status = 502, detail = '') {
+  return Object.assign(new Error(message), { code, status, detail });
 }
 
-async function callModel(model, key, parts, fetchImpl, customKeys = []) {
+async function callModel(model, key, parts, fetchImpl, customKeys = [], timeoutMs = TIMEOUT_MS) {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const res = await fetchImpl(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
       method: 'POST',
@@ -77,51 +79,69 @@ async function callModel(model, key, parts, fetchImpl, customKeys = []) {
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
       body: JSON.stringify({
         contents: [{ role: 'user', parts }],
-        generationConfig: { responseMimeType: 'application/json', responseSchema: schemaFor([...TYPE_KEYS, ...customKeys]), temperature: 0, maxOutputTokens: 200 },
+        // no temperature: newer Gemini models ignore it (and will reject it). Thinking tokens count
+        // toward maxOutputTokens, so leave plenty of room for the short JSON answer.
+        generationConfig: { responseMimeType: 'application/json', responseSchema: schemaFor([...TYPE_KEYS, ...customKeys]), maxOutputTokens: 2048 },
       }),
     });
     if (res.ok) {
       const data = await res.json();
-      const txt = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '{}';
-      let parsed = {};
-      try { parsed = JSON.parse(txt); } catch { parsed = {}; }
+      const cand = data?.candidates?.[0];
+      const txt = cand?.content?.parts?.filter((p) => !p.thought).map((p) => p.text || '').join('') || '';
+      let parsed = null;
+      try { parsed = JSON.parse(txt); } catch { parsed = null; }
+      if (!parsed || typeof parsed !== 'object') {
+        const why = cand?.finishReason || data?.promptFeedback?.blockReason || 'empty';
+        console.error(`[identify] ${model} -> unreadable answer (${why})`);
+        throw fail('empty', 'unreadable answer', 502, `${model} ${why}`);
+      }
       return cleanResult(parsed, customKeys);
     }
     let detail = '';
     try { detail = JSON.stringify(await res.json()).slice(0, 300); } catch { /* no body */ }
     console.error(`[identify] ${model} -> ${res.status} ${detail}`);
-    if (res.status === 404) throw fail('model', `model ${model} not found`, 404);
-    if (res.status === 429) throw fail('quota', 'rate limited', 429);
-    if (res.status === 400 && /API key/i.test(detail)) throw fail('key', 'bad key', 401);
-    if (res.status === 400 && /location|region|country/i.test(detail)) throw fail('region', 'region', 403);
-    if (res.status === 403) throw fail(/location|region|country/i.test(detail) ? 'region' : 'key', 'forbidden', 403);
-    if (res.status === 400 && /model/i.test(detail)) throw fail('model', 'model unsupported', 404);
-    throw fail('ai', `gemini ${res.status}`, 502);
+    const short = `${model} ${res.status}`;
+    if (res.status === 404) throw fail('model', `model ${model} not found`, 404, short);
+    if (res.status === 429) throw fail('quota', 'rate limited', 429, short);
+    if (res.status === 400 && /API key/i.test(detail)) throw fail('key', 'bad key', 401, short);
+    if (res.status === 400 && /location|region|country/i.test(detail)) throw fail('region', 'region', 403, short);
+    if (res.status === 403) throw fail(/location|region|country/i.test(detail) ? 'region' : 'key', 'forbidden', 403, short);
+    if (res.status === 400 && /model/i.test(detail)) throw fail('model', 'model unsupported', 404, short);
+    throw fail('ai', `gemini ${res.status}`, 502, `${short} ${(detail.match(/"message":"([^"]{0,80})/) || [])[1] || ''}`.trim());
   } catch (e) {
-    if (e.name === 'AbortError') throw fail('timeout', 'timeout', 504);
+    if (e.name === 'AbortError') throw fail('timeout', 'timeout', 504, `${model} timeout`);
+    if (!e.code) throw fail('ai', e.message, 502, `${model} ${e.message}`.slice(0, 120));
     throw e;
   } finally {
     clearTimeout(timer);
   }
 }
 
-export async function identify({ imageBase64, side = 'front', text, custom = [] }, fetchImpl = fetch) {
+// Errors worth trying another model for (the key / region / quota ones won't get better).
+const RETRY = new Set(['model', 'ai', 'empty', 'timeout']);
+
+export async function identify({ imageBase64, side = 'front', text, custom = [], onModel }, fetchImpl = fetch) {
   custom = cleanCustom(custom);
   const customKeys = custom.map((t) => t.key);
-  if (process.env.MOCK_AI === '1') return cleanResult(mockResult({ side, text }));
+  if (process.env.MOCK_AI === '1') return cleanResult(mockResult({ side, text }), customKeys);
   const key = (process.env.GEMINI_API_KEY || '').trim();
   if (!key) throw fail('nokey', 'GEMINI_API_KEY missing', 500);
   const parts = [{ text: buildPrompt({ side, text, custom }) }];
   if (imageBase64) parts.push({ inline_data: { mime_type: 'image/jpeg', data: imageBase64 } });
   const models = [...new Set([(process.env.GEMINI_MODEL || '').trim(), ...FALLBACK_MODELS].filter(Boolean))];
+  const start = Date.now();
   let last;
   for (const model of models) {
+    const left = TOTAL_MS - (Date.now() - start);
+    if (left < 2500) break;
     try {
-      return await callModel(model, key, parts, fetchImpl, customKeys);
+      const r = await callModel(model, key, parts, fetchImpl, customKeys, Math.min(TIMEOUT_MS, left));
+      onModel?.(model);
+      return r;
     } catch (e) {
       last = e;
-      if (e.code !== 'model') throw e; // only try the next model when this one doesn't exist
+      if (!RETRY.has(e.code)) throw e;
     }
   }
-  throw last;
+  throw last || fail('timeout', 'timeout', 504, 'no time left');
 }

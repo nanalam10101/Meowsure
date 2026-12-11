@@ -64,8 +64,7 @@ export const TYPES = [
   ['toner', '化妝水', 'skincare', 'bottle', '化妝水 爽膚水 toner'],
   ['tonerpad', '化妝棉片', 'skincare', 'jar', '棉片 化妝棉片 toner pad'],
   ['essence', '精華水', 'skincare', 'bottle', '精華水 essence 神仙水'],
-  ['serum', '精華', 'skincare', 'dropper', '精華 精華液 serum'],
-  ['ampoule', '安瓶', 'skincare', 'dropper', '安瓶 ampoule'],
+  ['serum', '精華・安瓶', 'skincare', 'dropper', '精華 精華液 安瓶 濃縮精華 serum ampoule'],
   ['mist', '噴霧', 'skincare', 'spray', '噴霧 保濕噴霧 mist'],
   ['eyecream', '眼霜', 'skincare', 'jar', '眼霜 eye cream'],
   ['lotion', '乳液', 'skincare', 'bottle', '乳液 lotion emulsion'],
@@ -108,6 +107,9 @@ export const TYPES = [
 ].map(([key, label, cat, icon, words]) => ({ key, label, cat, icon, words }));
 
 export const TYPE_KEYS = TYPES.map((t) => t.key);
+
+// Keys that were merged into another category. Saved items move over automatically.
+export const MERGED = { ampoule: 'serum' };
 const OTHER = TYPES[TYPES.length - 1];
 
 // Icons a user can pick for their own category.
