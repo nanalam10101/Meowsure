@@ -35,9 +35,12 @@ export function openCamera({ side = 'front', single = false } = {}) {
 
     function render() {
       const backNow = side === 'back' || (mode === 'burst' && nextBack);
-      const sideBar = backNow
-        ? `<div class="side"><span>① 正面</span><span class="on">② 背面${side === 'back' ? ' · 影到期日' : ` · 第 ${shots.length} 件`}</span></div>`
-        : '<div class="side"><span class="on">① 正面</span><span>② 背面 · 可略過</span></div>';
+      // 連拍: the 正面／背面 pill is a real switch (背面 = back of the last product shot).
+      const sideBar = mode === 'burst' && side === 'front'
+        ? `<div class="side switch" role="group" aria-label="影正面定背面"><button type="button" data-side="front" class="${backNow ? '' : 'on'}">① 正面</button><button type="button" data-side="back" class="${backNow ? 'on' : ''}">② 背面${shots.length ? ` · 第 ${shots.length} 件` : ''}</button></div>`
+        : backNow
+          ? '<div class="side"><span>① 正面</span><span class="on">② 背面 · 影到期日</span></div>'
+          : '<div class="side"><span class="on">① 正面</span><span>② 背面 · 可略過</span></div>';
       const body = mode === 'type'
         ? `<div class="view" style="display:flex;align-items:center"><div class="typebox"><input id="k-text" placeholder="例如：Dior 唇膏 999" aria-label="產品名" autocomplete="off"><button type="button" class="primary" id="k-go" style="margin-top:0">魔法鑒定</button></div></div>`
         : mode === 'paste'
@@ -52,13 +55,8 @@ export function openCamera({ side = 'front', single = false } = {}) {
             </div>`;
       const last = shots[shots.length - 1];
       const lastHasBack = Boolean(backs[shots.length - 1]);
-      const backBtn = mode === 'burst' && shots.length
-        ? (nextBack
-          ? '<button type="button" class="backpill on" id="k-back">✕ 唔影背面，返去影正面</button>'
-          : lastHasBack
-            ? `<span class="backpill done">✓ 第 ${shots.length} 件已影背面</span>`
-            : `<button type="button" class="backpill" id="k-back">＋ 影第 ${shots.length} 件背面（到期日）</button>`)
-        : '';
+      const backBtn = mode === 'burst' && lastHasBack && !nextBack
+        ? `<span class="backpill done">✓ 第 ${shots.length} 件已影背面</span>` : '';
       const controls = mode === 'photo' || mode === 'burst'
         ? `${backBtn}<div class="shutter-row">
              <button type="button" class="sqbtn" id="k-gallery" aria-label="由相簿揀">${mode === 'burst' && last ? `<img src="${last}" alt=""><span class="badge">${shots.length}${lastHasBack ? '·背' : ''}</span>` : '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#E3C17E" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v14H4zM4 15l5-5 5 5 2-2 4 4"></path></svg>'}</button>
@@ -117,7 +115,13 @@ export function openCamera({ side = 'front', single = false } = {}) {
       const b = e.target.closest('button');
       if (!b) return;
       if (b.id === 'k-close') return finish(shots.length ? { photos: shots, backs } : null);
-      if (b.id === 'k-back') { nextBack = !nextBack; return render(); }
+      if (b.dataset.side) {
+        const want = b.dataset.side === 'back';
+        if (want && !shots.length) return toast('先影咗正面，再撳背面');
+        if (want === nextBack) return;
+        nextBack = want;
+        return render();
+      }
       if (b.dataset.mode) {
         mode = b.dataset.mode;
         nextBack = false;

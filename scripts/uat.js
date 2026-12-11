@@ -295,27 +295,30 @@ await step('自訂類別：確認卡「＋ 新類別」→ 入倉 → 主頁出�
   if (!other || other.type !== 'other' || other.units.length !== 1) throw new Error('item lost or not moved');
 });
 
-await step('連拍：預設影正面；撳「＋ 影背面」影嗰件背面，之後自動返去影正面；確認卡到期日已填好', async () => {
+await step('連拍：預設影正面，影完都留喺正面；撳上面「② 背面」先影背面，影完返正面；確認卡到期日已填好', async () => {
   await page.click('#add');
   await page.click('[data-mode="burst"]');
   await page.waitForFunction(() => document.querySelector('#k-video')?.videoWidth > 0);
-  if (await page.$('#k-back')) throw new Error('back button before any shot');
+  await expectText('.side .on', '正面');
+  await page.click('[data-side="back"]');                         // 未影正面 → 唔會轉
+  await expectText('.side .on', '正面');
   await page.click('#k-shoot');                                   // 第 1 件正面
-  await page.waitForSelector('#k-back');
-  await page.click('#k-back');                                    // 揀影背面
+  await page.waitForTimeout(300);
+  await expectText('.side .on', '正面');                           // 影完仍然係正面
+  await page.click('[data-side="back"]');                         // 用戶自己轉背面
   await expectText('.side .on', '背面');
   await page.waitForFunction(() => document.querySelector('#k-video')?.videoWidth > 0);
   await page.click('#k-shoot');                                   // 第 1 件背面
   await page.waitForTimeout(300);
-  await expectText('.side .on', '正面');                           // 自動返去正面
+  await expectText('.side .on', '正面');
   await expectText('.backpill', '已影背面');
   await page.waitForFunction(() => document.querySelector('#k-video')?.videoWidth > 0);
-  await page.click('#k-shoot');                                   // 第 2 件正面（冇背面）
+  await page.click('#k-shoot');                                   // 第 2 件正面
   await page.waitForTimeout(300);
   await expectText('.badge', '2');
   await page.click('#k-done');
   await page.waitForFunction(() => document.querySelector('#c-name')?.value === '唇膏');
-  await expectText('#c-exp', '31 Aug 2027');                       // 由背面認到
+  await expectText('#c-exp', '31 Aug 2027');
   await page.click('#c-skip');
   await page.waitForFunction(() => document.querySelector('#c-name')?.value === '唇膏' && !document.querySelector('#c-exp')?.textContent.includes('2027'));
   await page.click('#c-skip');

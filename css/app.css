@@ -183,3 +183,5 @@ h1 { margin: 0; font-family: var(--serif); font-size: 32px; font-weight: 700; le
 .backpill { margin-top: 12px; padding: 8px 16px; border-radius: 18px; border: 1px solid var(--gold-line); background: rgba(255,255,255,.08); color: var(--gold-line); font-size: 14px; }
 .backpill.on { background: var(--gold-line); color: #2A1D22; font-weight: 500; }
 .backpill.done { border-color: transparent; color: #C9B7BE; }
+.side.switch button { border: 0; background: transparent; padding: 7px 14px; border-radius: 15px; color: #E6D4DB; font-size: 13px; }
+.side.switch button.on { background: var(--gold-line); color: #2A1D22; font-weight: 500; }
