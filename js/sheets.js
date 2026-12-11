@@ -1,13 +1,71 @@
 // Bottom sheets: 確認卡 (confirm new item), 類別詳情, 改資料, 設定.
 import { $, esc, icon, openSheet, toast, PEN, CHECK, CAMERA, SPARK } from './dom.js';
-import { CATEGORIES, TYPES, typeOf } from './taxonomy.js';
-import { addToDoc, addUnit, addMonths, deleteProduct, editProduct, expiryStatus, findMatch, formatDate, productsOfType, setUnitExpiry, todayISO, useUnit } from './model.js';
+import { CATEGORIES, CUSTOM_ICONS, customTypes, typeOf, typesIn } from './taxonomy.js';
+import { addCustomType, addToDoc, addUnit, deleteCustomType, editCustomType, addMonths, deleteProduct, editProduct, expiryStatus, findMatch, formatDate, productsOfType, setUnitExpiry, todayISO, useUnit } from './model.js';
 import { commit, getDoc } from './store.js';
 import { accountName } from './api.js';
 
+const NEW_TYPE = '__new';
+
 function typeOptions(selected) {
-  return CATEGORIES.map((c) => `<optgroup label="${c.label}">${TYPES.filter((t) => t.cat === c.key)
-    .map((t) => `<option value="${t.key}"${t.key === selected ? ' selected' : ''}>${t.label}</option>`).join('')}</optgroup>`).join('');
+  return CATEGORIES.map((c) => `<optgroup label="${c.label}">${typesIn(c.key)
+    .map((t) => `<option value="${t.key}"${t.key === selected ? ' selected' : ''}>${esc(t.label)}${t.custom ? ' ★' : ''}</option>`).join('')}</optgroup>`).join('')
+    + `<optgroup label="自己加"><option value="${NEW_TYPE}">＋ 新類別…</option></optgroup>`;
+}
+
+// A <select> of categories whose last option creates a new one. onPick(key) gets the final choice.
+function wireTypeSelect(select, getCurrent, onPick) {
+  select.addEventListener('change', async () => {
+    if (select.value !== NEW_TYPE) { onPick(select.value); return; }
+    const key = await openTypeForm({ cat: typeOf(getCurrent()).cat });
+    select.innerHTML = typeOptions(key || getCurrent());
+    select.value = key || getCurrent();
+    if (key) onPick(key);
+  });
+}
+
+// 新類別 / 改類別. Resolves to the category key (or null if cancelled).
+export function openTypeForm({ key = null, cat = 'makeup' } = {}) {
+  const editing = key ? customTypes().find((t) => t.key === key) : null;
+  const f = { label: editing?.label || '', cat: editing?.cat || cat, icon: editing?.icon || 'spark' };
+  return new Promise((resolve) => {
+    let result = null, armed = false;
+    const sheet = openSheet(`
+      <h2 style="margin-top:8px">${editing ? '改類別' : '新類別'}</h2>
+      <label class="field"><span>類別名</span><input id="y-name" maxlength="12" placeholder="例如：頸霜、髮夾" value="${esc(f.label)}"></label>
+      <div class="sub" style="margin:14px 0 8px">屬於</div>
+      <div class="opts" id="y-cat">${CATEGORIES.map((c) => `<button type="button" class="opt${c.key === f.cat ? ' on' : ''}" data-cat="${c.key}">${c.label}</button>`).join('')}</div>
+      <div class="sub" style="margin:16px 0 8px">Icon</div>
+      <div class="opts icons" id="y-icon">${CUSTOM_ICONS.map((k) => `<button type="button" class="opt ic${k === f.icon ? ' on' : ''}" data-icon="${k}" aria-label="${k}">${icon(k, 20)}</button>`).join('')}</div>
+      <button type="button" class="primary" id="y-save" style="margin-top:20px">${CHECK}${editing ? '儲存' : '建立類別'}</button>
+      ${editing ? '<div style="text-align:center;margin-top:10px"><button type="button" class="linkbtn danger" id="y-del">刪除呢個類別</button></div>' : ''}
+      <p class="sub" style="font-size:12px;margin-top:10px;text-align:center">AI 鑒定時都會識得揀你自己嘅類別</p>`,
+    { label: editing ? '改類別' : '新類別', onClose: () => resolve(result) });
+    const el = sheet.el;
+    const name = $('#y-name', el);
+    if (!editing) setTimeout(() => name.focus(), 300);
+    el.addEventListener('click', (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      if (b.dataset.cat) { f.cat = b.dataset.cat; el.querySelectorAll('[data-cat]').forEach((x) => x.classList.toggle('on', x === b)); }
+      if (b.dataset.icon) { f.icon = b.dataset.icon; el.querySelectorAll('[data-icon]').forEach((x) => x.classList.toggle('on', x === b)); }
+      if (b.id === 'y-save') {
+        const label = name.value.trim();
+        if (!label) { toast('寫個類別名先'); name.focus(); return; }
+        if (editing) { commit(editCustomType(getDoc(), key, { ...f, label })); result = key; toast('改好咗'); }
+        else { const r = addCustomType(getDoc(), { ...f, label }); commit(r.doc); result = r.key; toast(`加咗「${label}」`); }
+        sheet.close();
+      }
+      if (b.id === 'y-del') {
+        const n = getDoc().products.filter((p) => p.type === key).reduce((s, p) => s + p.units.length, 0);
+        if (!armed) { armed = true; b.textContent = n ? `再撳一次確認（入面 ${n} 件會搬去「其他」，唔會唔見）` : '再撳一次確認刪除'; return; }
+        commit(deleteCustomType(getDoc(), key));
+        toast(n ? `已刪除類別，${n} 件搬咗去「其他」` : '已刪除類別');
+        result = null;
+        sheet.close();
+      }
+    });
+  });
 }
 
 function expiryText(exp) {
@@ -103,7 +161,7 @@ export function openConfirm(item, { onBackPhoto, aiError } = {}) {
     for (const [input, key] of [[name, 'name'], [brand, 'brand'], [shade, 'shade']]) {
       input.addEventListener('input', () => { touched.add(key); f[key] = input.value.trim() || null; note(); });
     }
-    type.addEventListener('change', () => { touched.add('type'); f.type = type.value; note(); });
+    wireTypeSelect(type, () => f.type, (k) => { touched.add('type'); f.type = k; note(); });
 
     el.addEventListener('click', async (e) => {
       const b = e.target.closest('button');
@@ -158,7 +216,7 @@ export function openType(typeKey, { onChange } = {}) {
     const total = products.reduce((s, p) => s + p.units.length, 0);
     $('#t-body', el).innerHTML = `
       <div style="display:flex;align-items:flex-end;justify-content:space-between;margin-top:8px">
-        <div><span class="crumb">${cat.label}</span><h2>${t.label}</h2></div>
+        <div><span class="crumb">${cat.label}</span><h2>${esc(typeOf(typeKey).label)}${t.custom ? ` <button type="button" class="pen" data-manage aria-label="改類別">${PEN}</button>` : ''}</h2></div>
         <span style="font-size:14px;color:#6B5A3A;padding-bottom:4px">${products.length} 款 · 共 <b class="cnt" style="font-size:22px">${total}</b> 件</span>
       </div>
       ${products.map((p) => `
@@ -197,6 +255,7 @@ export function openType(typeKey, { onChange } = {}) {
       if (v) { commit(setUnitExpiry(getDoc(), pid, uidv, v)); render(); }
     }
     if (b.dataset.edit) openEdit(b.dataset.edit, { onDone: render });
+    if ('manage' in b.dataset) { await openTypeForm({ key: typeKey }); render(); }
   });
 
   render();
@@ -216,8 +275,10 @@ export function openEdit(pid, { onDone } = {}) {
     <button type="button" class="primary" id="e-save">${CHECK}儲存</button>
     <div style="text-align:center;margin-top:10px"><button type="button" class="linkbtn danger" id="e-del">刪除呢款</button></div>`, { label: '改資料', onClose: onDone });
   const el = sheet.el;
+  let eType = p.type;
+  wireTypeSelect($('#e-type', el), () => eType, (k) => { eType = k; });
   $('#e-save', el).addEventListener('click', () => {
-    commit(editProduct(getDoc(), pid, { name: $('#e-name', el).value, brand: $('#e-brand', el).value, shade: $('#e-shade', el).value, type: $('#e-type', el).value }));
+    commit(editProduct(getDoc(), pid, { name: $('#e-name', el).value, brand: $('#e-brand', el).value, shade: $('#e-shade', el).value, type: eType }));
     toast('改好咗');
     sheet.close();
   });
@@ -252,9 +313,22 @@ export function openAccount({ onLogout, onClaim, onLogin }) {
 export function openSettings() {
   const sheet = openSheet(`
     <h2 style="margin-top:8px">設定</h2>
-    <div class="opts" style="margin-top:14px"><button type="button" class="opt" id="s-export">下載備份</button></div>
+    <div class="sub" style="margin-top:14px">我的類別</div>
+    <div class="opts" id="s-types" style="margin-top:8px"></div>
+    <div class="opts" style="margin-top:18px"><button type="button" class="opt" id="s-export">下載備份</button></div>
     <p class="sub" style="font-size:13px;line-height:1.7;margin-top:16px">iPhone：Safari 撳「Share」→「Add to Home Screen」，就可以好似 app 咁用。</p>`, { label: '設定' });
   const el = sheet.el;
+  const drawTypes = () => {
+    $('#s-types', el).innerHTML = customTypes().map((t) => `<button type="button" class="opt" data-ct="${t.key}" style="display:inline-flex;align-items:center;gap:5px">${icon(t.icon, 14)}${esc(t.label)}</button>`).join('')
+      + '<button type="button" class="opt" id="s-newtype">＋ 新類別</button>';
+  };
+  drawTypes();
+  $('#s-types', el).addEventListener('click', async (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    await openTypeForm(b.dataset.ct ? { key: b.dataset.ct } : {});
+    drawTypes();
+  });
   $('#s-export', el).addEventListener('click', () => {
     const blob = new Blob([JSON.stringify(getDoc(), null, 2)], { type: 'application/json' });
     const a = document.createElement('a');

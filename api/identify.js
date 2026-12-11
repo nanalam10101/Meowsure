@@ -20,7 +20,7 @@ export default async function handler(req, res) {
     const text = typeof body.text === 'string' ? body.text.trim() : '';
     if (!imageBase64 && !text) return send(res, 400, { error: '冇相或者文字' });
     if (imageBase64 && imageBase64.length > 4_000_000) return send(res, 413, { error: '張相太大' });
-    const result = await identify({ imageBase64, side: body.side === 'back' ? 'back' : 'front', text: imageBase64 ? undefined : text });
+    const result = await identify({ imageBase64, side: body.side === 'back' ? 'back' : 'front', text: imageBase64 ? undefined : text, custom: body.custom });
     return send(res, 200, result);
   } catch (e) {
     const MSG = {

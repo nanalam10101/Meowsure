@@ -6,7 +6,7 @@
 //   done:     [{ id, pid, uid (unit id), brand, name, shade, type, exp, at }]
 // }
 // Category → type (眼影盤) → product (brand + name + shade) → units (each with its own expiry).
-import { CATEGORIES, TYPES, TYPE_KEYS, typeOf } from './taxonomy.js';
+import { CATEGORIES, CUSTOM_ICONS, CUSTOM_KEY, TYPE_KEYS, typeOf, typesIn } from './taxonomy.js';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const SOON_DAYS = 30;
@@ -23,12 +23,34 @@ function date(v) {
   return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null;
 }
 
+const CAT_KEYS = CATEGORIES.map((c) => c.key);
+
+function sanitizeCustom(list) {
+  const seen = new Set();
+  return (Array.isArray(list) ? list.slice(0, 100) : [])
+    .filter((t) => t && typeof t === 'object' && CUSTOM_KEY.test(t.key) && !seen.has(t.key) && seen.add(t.key))
+    .map((t) => ({
+      key: t.key,
+      label: str(t.label, 12) || '我的類別',
+      cat: CAT_KEYS.includes(t.cat) ? t.cat : 'other',
+      icon: CUSTOM_ICONS.includes(t.icon) ? t.icon : 'spark',
+      ...(t.deleted ? { deleted: true } : {}),
+    }));
+}
+
+// A type key is valid if it's a default one or one of this doc's live custom categories.
+function validType(key, customs) {
+  return TYPE_KEYS.includes(key) || customs.some((t) => t.key === key && !t.deleted) ? key : 'other';
+}
+
 export function sanitizeDoc(input) {
   const src = input && typeof input === 'object' ? input : {};
   const products = Array.isArray(src.products) ? src.products.slice(0, 2000) : [];
   const done = Array.isArray(src.done) ? src.done.slice(-1000) : [];
+  const customTypes = sanitizeCustom(src.customTypes);
   return {
     v: 1,
+    customTypes,
     products: products
       .filter((p) => p && typeof p === 'object')
       .map((p) => ({
@@ -36,7 +58,7 @@ export function sanitizeDoc(input) {
         brand: str(p.brand),
         name: str(p.name) || typeOf(p.type).label,
         shade: str(p.shade),
-        type: TYPE_KEYS.includes(p.type) ? p.type : 'other',
+        type: validType(p.type, customTypes),
         units: (Array.isArray(p.units) ? p.units.slice(0, 200) : [])
           .filter((u) => u && typeof u === 'object')
           .map((u) => ({ id: str(u.id, 24) || uid(), exp: date(u.exp) })),
@@ -51,7 +73,7 @@ export function sanitizeDoc(input) {
         brand: str(d.brand),
         name: str(d.name) || '',
         shade: str(d.shade),
-        type: TYPE_KEYS.includes(d.type) ? d.type : 'other',
+        type: validType(d.type, customTypes),
         exp: date(d.exp),
         at: Number(d.at) || Date.now(),
       })),
@@ -76,7 +98,7 @@ export function addToDoc(doc, fields, qty = 1, exp = null) {
     brand: str(fields.brand),
     name: str(fields.name) || typeOf(fields.type).label,
     shade: str(fields.shade),
-    type: TYPE_KEYS.includes(fields.type) ? fields.type : 'other',
+    type: validType(fields.type, doc.customTypes || []),
   };
   const n = Math.max(1, Math.min(50, Number(qty) || 1));
   const units = Array.from({ length: n }, () => ({ id: uid(), exp: date(exp) }));
@@ -111,7 +133,7 @@ export function editProduct(doc, pid, fields) {
   if ('brand' in fields) p.brand = str(fields.brand);
   if ('name' in fields) p.name = str(fields.name) || p.name;
   if ('shade' in fields) p.shade = str(fields.shade);
-  if ('type' in fields && TYPE_KEYS.includes(fields.type)) p.type = fields.type;
+  if ('type' in fields) p.type = validType(fields.type, next.customTypes || []);
   return next;
 }
 
@@ -192,7 +214,7 @@ export function typeSummary(doc, today = todayISO()) {
   }
   return CATEGORIES.map((c) => ({
     ...c,
-    items: TYPES.filter((t) => t.cat === c.key && byType.has(t.key)).map((t) => ({ ...t, ...byType.get(t.key) })),
+    items: typesIn(c.key).filter((t) => byType.has(t.key)).map((t) => ({ ...t, ...byType.get(t.key) })),
   })).filter((c) => c.items.length);
 }
 
@@ -244,6 +266,13 @@ export function pickQuote(result, today = todayISO(), rand = Math.random) {
 // minus units that either side has marked as used (done). Edits to the same product: local wins.
 export function mergeDocs(local, remote) {
   const out = structuredClone(remote);
+  out.customTypes = out.customTypes || [];
+  for (const lt of local.customTypes || []) {
+    const rt = out.customTypes.find((t) => t.key === lt.key);
+    if (!rt) { out.customTypes.push({ ...lt }); continue; }
+    if (lt.deleted || rt.deleted) rt.deleted = true;
+    Object.assign(rt, { label: lt.label, cat: lt.cat, icon: lt.icon });
+  }
   const doneUnits = new Set([...remote.done, ...local.done].map((d) => d.uid).filter(Boolean));
   for (const d of local.done) if (!out.done.some((x) => x.id === d.id)) out.done.push(d);
   out.done.sort((a, b) => a.at - b.at);
@@ -254,5 +283,47 @@ export function mergeDocs(local, remote) {
     for (const u of lp.units) if (!rp.units.some((x) => x.id === u.id)) rp.units.push({ ...u });
   }
   for (const p of out.products) p.units = p.units.filter((u) => !doneUnits.has(u.id));
+  const gone = new Set(out.customTypes.filter((t) => t.deleted).map((t) => t.key));
+  for (const p of out.products) if (gone.has(p.type)) p.type = 'other';
   return out;
+}
+
+// ---- user-made categories ----
+
+export function addCustomType(doc, { label, cat, icon }) {
+  const next = structuredClone(doc);
+  next.customTypes = next.customTypes || [];
+  const name = str(label, 12);
+  if (!name) return { doc, key: null };
+  const same = next.customTypes.find((t) => !t.deleted && norm(t.label) === norm(name) && t.cat === cat);
+  if (same) return { doc, key: same.key };
+  const key = `c_${Math.random().toString(36).slice(2, 10).padEnd(6, '0')}`;
+  next.customTypes.push({
+    key,
+    label: name,
+    cat: CAT_KEYS.includes(cat) ? cat : 'other',
+    icon: CUSTOM_ICONS.includes(icon) ? icon : 'spark',
+  });
+  return { doc: next, key };
+}
+
+export function editCustomType(doc, key, fields) {
+  const next = structuredClone(doc);
+  const t = (next.customTypes || []).find((x) => x.key === key && !x.deleted);
+  if (!t) return doc;
+  if (fields.label && str(fields.label, 12)) t.label = str(fields.label, 12);
+  if (CAT_KEYS.includes(fields.cat)) t.cat = fields.cat;
+  if (CUSTOM_ICONS.includes(fields.icon)) t.icon = fields.icon;
+  return next;
+}
+
+// Deleting a category never deletes items: they move to 「其他」.
+export function deleteCustomType(doc, key) {
+  const next = structuredClone(doc);
+  const t = (next.customTypes || []).find((x) => x.key === key);
+  if (!t) return doc;
+  t.deleted = true;
+  for (const p of next.products) if (p.type === key) p.type = 'other';
+  for (const d of next.done) if (d.type === key) d.type = 'other';
+  return next;
 }

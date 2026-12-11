@@ -263,6 +263,38 @@ await step('刪咗網站／換手機：輸入同一組魔法碼搵返資料；�
   await page.mouse.click(195, 40);
 });
 
+await step('自訂類別：確認卡「＋ 新類別」→ 入倉 → 主頁出現；設定刪除類別，寶物搬去「其他」唔會唔見', async () => {
+  await page.click('#add');
+  await page.waitForFunction(() => document.querySelector('#k-video')?.videoWidth > 0);
+  await page.click('#k-shoot');
+  await page.waitForSelector('#c-name');
+  await page.fill('#c-name', '珍珠髮夾');
+  await page.selectOption('#c-type', '__new');
+  await page.waitForSelector('#y-name');
+  await page.fill('#y-name', '髮飾');
+  await page.click('[data-cat="other"]');
+  await page.click('[data-icon="heart"]');
+  await page.click('#y-save');
+  await page.waitForFunction(() => !document.querySelector('#y-name'));
+  const sel = await page.$eval('#c-type', (s) => s.options[s.selectedIndex].text);
+  if (!sel.includes('髮飾')) throw new Error(`select shows ${sel}`);
+  await page.click('#c-save');
+  await page.waitForFunction(() => !document.querySelector('.sheet'));
+  await page.waitForFunction(() => [...document.querySelectorAll('.chip')].some((c) => c.textContent.includes('髮飾')));
+  await page.click('#go-set');
+  await page.waitForSelector('[data-ct]');
+  await page.click('[data-ct]');
+  await page.waitForSelector('#y-del');
+  await page.click('#y-del');
+  await page.click('#y-del');
+  await page.waitForFunction(() => !document.querySelector('#y-name'));
+  await page.mouse.click(195, 40);
+  await page.waitForFunction(() => !document.querySelector('.sheet'));
+  await page.waitForFunction(() => ![...document.querySelectorAll('.chip')].some((c) => c.textContent.includes('髮飾')));
+  const other = await page.evaluate(() => JSON.parse(localStorage.getItem('ms_doc')).doc.products.find((p) => p.name === '珍珠髮夾'));
+  if (!other || other.type !== 'other' || other.units.length !== 1) throw new Error('item lost or not moved');
+});
+
 await step('冇 console error', async () => {
   const real = errors.filter((e) => !/fonts\.(googleapis|gstatic)|net::ERR/.test(e));
   if (real.length) throw new Error(real.join(' | '));

@@ -3,6 +3,7 @@ import { $, esc, makeDust, toast } from './dom.js';
 import { api, clearSession, saveSession, session, storage } from './api.js';
 import { prepareMerge, pull, resetLocal, subscribe } from './store.js';
 import { renderDone, renderHome } from './views.js';
+import { customTypes } from './taxonomy.js';
 import { openAccount, openConfirm, openSettings, openType } from './sheets.js';
 import { openCamera } from './camera.js';
 import { base64Of } from './image.js';
@@ -116,7 +117,8 @@ function nameScreen(kind) {
 // ---------- 入倉庫 ----------
 let lastAiError = '';
 function identify(payload) {
-  return api.identify(payload)
+  const custom = customTypes().map((t) => ({ key: t.key, label: t.label }));
+  return api.identify(custom.length ? { ...payload, custom } : payload)
     .then((r) => {
       if (r.ok && !r.data.error) return r.data;
       lastAiError = r.data.error || '暫時認唔到';

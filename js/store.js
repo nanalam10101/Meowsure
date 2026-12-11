@@ -2,10 +2,12 @@
 // Every change is saved locally first (works offline), then pushed. Conflicts merge both copies.
 import { api, storage } from './api.js';
 import { emptyDoc, mergeDocs, sanitizeDoc } from './model.js';
+import { setCustomTypes } from './taxonomy.js';
 
 const CACHE_KEY = 'ms_doc';
 const listeners = new Set();
 let state = load();
+setCustomTypes(state.doc.customTypes);
 let pushing = false;
 let timer = null;
 
@@ -31,6 +33,7 @@ export function subscribe(fn) {
 }
 
 function emit() {
+  setCustomTypes(state.doc.customTypes);
   for (const fn of listeners) fn(state.doc);
 }
 

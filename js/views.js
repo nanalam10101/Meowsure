@@ -58,8 +58,8 @@ function indexHTML() {
     <section class="sec">
       <div class="sec-head">${SPARK}<b>${c.label}</b><i></i></div>
       <div class="chips">${c.items.map((t) => `
-        <button type="button" class="chip${t.alert ? ' alert' : ''}" data-type="${t.key}" aria-label="${t.label} ${t.count} 件${t.alert ? '，有嘢快過期' : ''}">
-          ${icon(t.icon, 16)}<span class="nm">${t.label}</span><span class="ct">${t.count}</span>
+        <button type="button" class="chip${t.alert ? ' alert' : ''}" data-type="${t.key}" aria-label="${esc(t.label)} ${t.count} 件${t.alert ? '，有嘢快過期' : ''}">
+          ${icon(t.icon, 16)}<span class="nm">${esc(t.label)}</span><span class="ct">${t.count}</span>
         </button>`).join('')}
       </div>
     </section>`).join('') + (anyAlert ? '<p class="legend"><span class="swatch"></span>粉紅底：30 日內到期</p>' : '');
@@ -68,7 +68,7 @@ function indexHTML() {
 function resultsHTML(query) {
   const r = search(getDoc(), query);
   const types = [...new Set(r.products.map((p) => p.type))];
-  const label = types.length === 1 ? typeOf(types[0]).label : '';
+  const label = types.length === 1 ? esc(typeOf(types[0]).label) : '';
   const quote = pickQuote(r);
   const list = r.products.map((p) => {
     const t = typeOf(p.type);
